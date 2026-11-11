@@ -6,6 +6,7 @@ import { BookingsTab } from '@/components/admin/BookingsTab'
 import { AirbnbTab } from '@/components/admin/AirbnbTab'
 import { PropertiesTab } from '@/components/admin/PropertiesTab'
 import { HomepageSettingsTab } from '@/components/admin/HomepageSettingsTab'
+import { WebsitePromotionsTab } from '@/components/admin/WebsitePromotionsTab'
 import { MarqueeNotificationsTab } from '@/components/admin/MarqueeNotificationsTab'
 import { CouponsTab } from '@/components/admin/CouponsTab'
 import { ContactTab } from '@/components/admin/ContactTab'
@@ -33,6 +34,7 @@ const tabs = [
   { to: '/admin/airbnb', label: 'Airbnb', end: false },
   { to: '/admin/properties', label: 'Properties', end: false },
   { to: '/admin/homepage', label: 'Homepage', end: false },
+  { to: '/admin/website-promotions', label: 'Website Promotions', end: false },
   { to: '/admin/marquee-notifications', label: 'Marquee', end: false },
   { to: '/admin/coupons', label: 'Coupons', end: false },
   { to: '/admin/contact', label: 'Contact', end: false },
@@ -251,6 +253,7 @@ export function AdminShell({ onLoggedOut }: AdminShellProps) {
           <Route path="details" element={<DetailsTab />} />
           <Route path="manager" element={<ManagerTab />} />
           <Route path="homepage" element={<HomepageSettingsTab />} />
+          <Route path="website-promotions" element={<WebsitePromotionsTab />} />
           <Route path="marquee-notifications" element={<MarqueeNotificationsTab />} />
           <Route path="coupons" element={<CouponsTab />} />
           <Route path="contact" element={<ContactTab />} />

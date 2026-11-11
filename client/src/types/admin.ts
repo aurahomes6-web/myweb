@@ -318,6 +318,38 @@ export interface AdminHomepageSettings {
   visualSource: 'custom' | 'fallback'
 }
 
+/** Promotional banner settings editable from the Website Promotions admin tab. */
+export interface AdminPromotionSettings {
+  enabled: boolean
+  heading: string
+  description: string
+  imageUrl: string | null
+  imageAlt: string
+  websiteUrl: string
+  showVisit: boolean
+  showCopy: boolean
+  showBookmark: boolean
+  showOnPayment: boolean
+  showOnConfirmation: boolean
+  showOnTracking: boolean
+  imageSource: 'custom' | 'fallback'
+}
+
+/** Payload for PUT /admin/promotion-settings (full replace). */
+export interface AdminPromotionSettingsPayload {
+  enabled: boolean
+  heading: string
+  description: string
+  websiteUrl: string
+  imageAlt: string
+  showVisit: boolean
+  showCopy: boolean
+  showBookmark: boolean
+  showOnPayment: boolean
+  showOnConfirmation: boolean
+  showOnTracking: boolean
+}
+
 export interface AdminMarqueeNotification {
   id: string
   message: string

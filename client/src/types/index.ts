@@ -149,6 +149,28 @@ export interface HomepageSettingsInfo {
 }
 
 /**
+ * Admin-managed promotional banner fetched from GET /api/promotion-settings and
+ * shown on the payment, confirmation and booking-tracking pages. All values are
+ * admin-editable; a fetch failure falls back to the site defaults so the banner
+ * never renders half-configured. The public payload is display-only — no ids,
+ * timestamps or admin data.
+ */
+export interface PromotionSettingsInfo {
+  enabled: boolean
+  heading: string
+  description: string
+  imageUrl: string | null
+  imageAlt: string
+  websiteUrl: string
+  showVisit: boolean
+  showCopy: boolean
+  showBookmark: boolean
+  showOnPayment: boolean
+  showOnConfirmation: boolean
+  showOnTracking: boolean
+}
+
+/**
  * Direct-UPI payment details fetched from GET /api/payment-settings and shown
  * on the customer payment page (payee name, UPI id, phone and the active QR).
  * Values are admin-editable; a fetch failure falls back to the site defaults so

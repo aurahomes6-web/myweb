@@ -53,6 +53,12 @@ import {
   adminUploadHomepageVisualHandler,
 } from '../controllers/homepageSettingsController.js'
 import {
+  adminDeletePromotionImageHandler,
+  adminGetPromotionSettingsHandler,
+  adminUpdatePromotionSettingsHandler,
+  adminUploadPromotionImageHandler,
+} from '../controllers/promotionSettingsController.js'
+import {
   adminCreateMarqueeNotificationHandler,
   adminDeleteMarqueeNotificationHandler,
   adminListMarqueeNotificationsHandler,
@@ -185,6 +191,21 @@ router.post(
   adminUploadHomepageVisualHandler
 )
 router.delete('/homepage-settings/visual', requireCsrfHeader, auth, adminDeleteHomepageVisualHandler)
+
+// Admin-managed promotional banner (payment, confirmation and tracking pages).
+// Reads need a valid session; mutations additionally need the CSRF header. The
+// optional image is validated + size-capped by the shared multer middleware and
+// persisted to the existing Vercel Blob store.
+router.get('/promotion-settings', auth, adminGetPromotionSettingsHandler)
+router.put('/promotion-settings', requireCsrfHeader, auth, adminUpdatePromotionSettingsHandler)
+router.post(
+  '/promotion-settings/image',
+  requireCsrfHeader,
+  auth,
+  uploadImageMiddleware,
+  adminUploadPromotionImageHandler
+)
+router.delete('/promotion-settings/image', requireCsrfHeader, auth, adminDeletePromotionImageHandler)
 
 router.get('/marquee-notifications', auth, adminListMarqueeNotificationsHandler)
 router.post(

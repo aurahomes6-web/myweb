@@ -17,6 +17,7 @@ import { cn } from '@/lib/cn'
 import { formatShortDate } from '@/lib/date'
 import { formatINR } from '@/lib/money'
 import { BookingApiError, trackBooking } from '@/services/bookings'
+import { PromotionBannerForPage } from '@/components/promotion/PromotionBanner'
 import { useReducedMotion } from '@/hooks/useReducedMotion'
 import type { BookingTrackingResult } from '@/types'
 
@@ -241,6 +242,10 @@ export default function TrackBookingPage() {
             never displayed publicly.
           </p>
         )}
+
+        {/* Admin-managed promo, kept above the "start a new booking" link so it
+            never covers the tracking result. */}
+        <PromotionBannerForPage placement="tracking" className="mt-8" />
 
         <div className="mt-10 text-center">
           <Link

@@ -19,6 +19,7 @@ import { cn } from '@/lib/cn'
 import { formatShortDate, nightsBetween } from '@/lib/date'
 import { buildWhatsAppMessage, buildWhatsAppUrl, GENDER_LABEL } from '@/lib/whatsapp'
 import { fetchBooking } from '@/services/bookings'
+import { PromotionBannerForPage } from '@/components/promotion/PromotionBanner'
 import { useReducedMotion } from '@/hooks/useReducedMotion'
 import type { BookingResponse } from '@/types'
 
@@ -538,6 +539,10 @@ export default function ConfirmationPage() {
               Aadhaar details stay private and are only used to verify this stay.
             </p>
           </div>
+
+          {/* Admin-managed promo, kept below the booking details so nothing is
+              covered. */}
+          <PromotionBannerForPage placement="confirmation" className="mt-6" />
 
           <div className="text-center">
             <Link

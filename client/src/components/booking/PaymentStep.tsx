@@ -17,6 +17,7 @@ import { BookingApiError, createBooking } from '@/services/bookings'
 import { isValidUtr, normalizeUtr } from '@/lib/upi'
 import { usePaymentSettings } from '@/services/paymentSettings'
 import { PaymentDetails } from '@/components/booking/PaymentDetails'
+import { PromotionBannerForPage } from '@/components/promotion/PromotionBanner'
 import type { AppliedCoupon, BookingFormData, BookingResponse } from '@/types'
 
 interface PaymentStepProps {
@@ -312,6 +313,10 @@ export default function PaymentStep({
           Back to guest details
         </button>
       </form>
+
+      {/* Admin-managed promo, shown below the payment form so it never covers a
+          field or the submit button. */}
+      <PromotionBannerForPage placement="payment" className="mt-6" />
     </section>
   )
 }

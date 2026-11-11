@@ -20,6 +20,8 @@ import type {
   AdminManagerChecklistItemUpdate,
   AdminPayment,
   AdminPaymentSettings,
+  AdminPromotionSettings,
+  AdminPromotionSettingsPayload,
   AdminProperty,
   AdminPropertyImage,
   AdminPropertyPayload,
@@ -408,6 +410,47 @@ export async function uploadAdminHomepageVisual(file: File): Promise<AdminHomepa
 
 export async function resetAdminHomepageVisual(): Promise<AdminHomepageSettings> {
   const body = await request<{ settings: AdminHomepageSettings }>('/homepage-settings/visual', {
+    method: 'DELETE',
+  })
+  return body.settings
+}
+
+// ── promotional banner (payment / confirmation / tracking) ───────────────────
+
+export async function fetchAdminPromotionSettings(): Promise<AdminPromotionSettings> {
+  const body = await request<{ settings: AdminPromotionSettings }>('/promotion-settings')
+  return body.settings
+}
+
+export async function updateAdminPromotionSettings(
+  payload: AdminPromotionSettingsPayload
+): Promise<AdminPromotionSettings> {
+  const body = await request<{ settings: AdminPromotionSettings }>('/promotion-settings', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+  return body.settings
+}
+
+export async function uploadAdminPromotionImage(file: File): Promise<AdminPromotionSettings> {
+  const form = new FormData()
+  form.append('image', file)
+
+  const response = await fetch(`${ADMIN_ENDPOINT}/promotion-settings/image`, {
+    method: 'POST',
+    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+    credentials: 'include',
+    body: form,
+  })
+  const json: unknown = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw parseAdminError(json, 'The promotion image could not be uploaded. Please try again.')
+  }
+  return (json as { settings: AdminPromotionSettings }).settings
+}
+
+export async function resetAdminPromotionImage(): Promise<AdminPromotionSettings> {
+  const body = await request<{ settings: AdminPromotionSettings }>('/promotion-settings/image', {
     method: 'DELETE',
   })
   return body.settings

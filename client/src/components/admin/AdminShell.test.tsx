@@ -14,6 +14,7 @@ vi.mock('@/components/admin/PaymentSettingsTab', () => ({ PaymentSettingsTab: ()
 vi.mock('@/components/admin/AirbnbTab', () => ({ AirbnbTab: () => <div>Airbnb tab</div> }))
 vi.mock('@/components/admin/PropertiesTab', () => ({ PropertiesTab: () => <div>Properties tab</div> }))
 vi.mock('@/components/admin/HomepageSettingsTab', () => ({ HomepageSettingsTab: () => <div>Homepage tab</div> }))
+vi.mock('@/components/admin/WebsitePromotionsTab', () => ({ WebsitePromotionsTab: () => <div>Website promotions tab</div> }))
 vi.mock('@/components/admin/MarqueeNotificationsTab', () => ({ MarqueeNotificationsTab: () => <div>Marquee tab</div> }))
 vi.mock('@/components/admin/CouponsTab', () => ({ CouponsTab: () => <div>Coupons tab</div> }))
 vi.mock('@/components/admin/ContactTab', () => ({ ContactTab: () => <div>Contact tab</div> }))
@@ -36,6 +37,7 @@ const PRIMARY_SECTIONS = ['Bookings', 'Payments', 'Payment Settings', 'Airbnb']
 const MORE_SECTIONS = [
   'Properties',
   'Homepage',
+  'Website Promotions',
   'Marquee',
   'Coupons',
   'Contact',
@@ -79,6 +81,7 @@ describe('AdminShell navigation', () => {
       'Airbnb',
       'Properties',
       'Homepage',
+      'Website Promotions',
       'Marquee',
       'Coupons',
       'Contact',
@@ -117,6 +120,7 @@ describe('AdminShell navigation', () => {
       'Airbnb',
       'Properties',
       'Homepage',
+      'Website Promotions',
       'Marquee',
       'Coupons',
       'Contact',
@@ -201,6 +205,7 @@ describe('AdminShell desktop header', () => {
       '/admin/airbnb',
       '/admin/properties',
       '/admin/homepage',
+      '/admin/website-promotions',
       '/admin/marquee-notifications',
       '/admin/coupons',
       '/admin/contact',

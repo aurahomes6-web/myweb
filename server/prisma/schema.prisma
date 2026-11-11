@@ -331,6 +331,31 @@ model HomepageSettings {
   updatedAt      DateTime @updatedAt
 }
 
+/// Global, admin-managed promotional banner shown on the payment, confirmation
+/// and booking-tracking pages. A single singleton row (`id` = "single"). The
+/// public API is read-only and exposes only the display fields. `imageUrl` holds
+/// the optional Vercel Blob asset (empty = no image). `websiteUrl` is the
+/// promoted destination and is validated as an http(s) URL before it can be
+/// saved. The `show*` flags are independent action/placement switches so an
+/// admin can hide one action or one page without changing the content.
+model PromotionSettings {
+  id                 String   @id @default("single")
+  enabled            Boolean  @default(true)
+  heading            String   @default("")
+  description        String   @default("")
+  imageUrl           String   @default("")
+  imageAlt           String   @default("")
+  websiteUrl         String   @default("https://aura-homes-bay.vercel.app/")
+  showVisit          Boolean  @default(true)
+  showCopy           Boolean  @default(true)
+  showBookmark       Boolean  @default(true)
+  showOnPayment      Boolean  @default(true)
+  showOnConfirmation Boolean  @default(true)
+  showOnTracking     Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+}
+
 model MarqueeNotification {
   id        String   @id @default(cuid())
   message   String
