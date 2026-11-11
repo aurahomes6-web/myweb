@@ -6,6 +6,7 @@ import type {
   AdminBooking,
   AdminBookingDateBlock,
   AdminBookingDateBlockPayload,
+  AdminCalendarAvailability,
   AdminCleanupResult,
   AdminContactSettings,
   AdminCoupon,
@@ -178,6 +179,24 @@ export async function fetchAdminBookingDateBlocks(id: string): Promise<AdminBook
     `/properties/${encodeURIComponent(id)}/date-blocks`
   )
   return body.blocks
+}
+
+/**
+ * Per-day availability for the interactive Block Dates calendar. The window is
+ * inclusive. The server is the source of truth: it combines non-cancelled
+ * normal bookings, ACTIVE Airbnb reservations and manual BookingDateBlock rows
+ * so the calendar can never disagree with the booking engine.
+ */
+export async function fetchAdminCalendarAvailability(
+  id: string,
+  from: string,
+  to: string
+): Promise<AdminCalendarAvailability> {
+  const params = new URLSearchParams({ from, to })
+  const body = await request<{ availability: AdminCalendarAvailability }>(
+    `/properties/${encodeURIComponent(id)}/calendar?${params.toString()}`
+  )
+  return body.availability
 }
 
 export async function createAdminBookingDateBlock(

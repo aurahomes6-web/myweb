@@ -8,6 +8,8 @@ import { validateCreateBooking } from '../lib/bookingValidation.js'
 import { validateAdminAirbnb } from '../lib/airbnbValidation.js'
 import { parsePropertyUpdate } from '../lib/propertyValidation.js'
 import { parseBookingDateBlock } from '../lib/bookingDateBlockValidation.js'
+import { getCalendarAvailability } from '../services/availabilityService.js'
+import { isDateString, nightsBetween } from '../lib/dateUtils.js'
 import { parseSpaceConfig } from '../lib/spaceValidation.js'
 import { parseCouponInput } from '../lib/couponValidation.js'
 import { parseContactSettings } from '../lib/contactValidation.js'
@@ -269,6 +271,39 @@ export const deleteBookingDateBlockHandler = wrap(async (req: Request, res: Resp
   const blockId = typeof req.params.blockId === 'string' ? req.params.blockId : ''
   await deleteBookingDateBlock(prisma, propertyId, blockId)
   res.json({ ok: true })
+})
+
+// Read-only per-day availability for the interactive Block Dates calendar.
+// Reuses the shared availability rules (normal bookings + Airbnb reservations +
+// manual BookingDateBlock rows) so the calendar and the booking engine can
+// never disagree. Session-only: this leaks no personal data, so no CSRF header
+// is required for the GET.
+const MAX_CALENDAR_WINDOW_DAYS = 400
+
+export const getCalendarAvailabilityHandler = wrap(async (req: Request, res: Response) => {
+  const id = typeof req.params.id === 'string' ? req.params.id : ''
+  const from = typeof req.query.from === 'string' ? req.query.from : ''
+  const to = typeof req.query.to === 'string' ? req.query.to : ''
+
+  if (!isDateString(from) || !isDateString(to)) {
+    return void res
+      .status(400)
+      .json(apiError('VALIDATION_ERROR', 'from and to must be valid YYYY-MM-DD dates.'))
+  }
+  if (from > to) {
+    return void res
+      .status(400)
+      .json(apiError('VALIDATION_ERROR', 'from must be on or before to.'))
+  }
+  if (nightsBetween(from, to) + 1 > MAX_CALENDAR_WINDOW_DAYS) {
+    return void res
+      .status(400)
+      .json(apiError('VALIDATION_ERROR', 'Requested date window is too large.'))
+  }
+
+  const availability = await getCalendarAvailability(id, from, to)
+  if (!availability) throw new NotFoundError('Property not found.')
+  res.json({ availability })
 })
 
 // ── global contact settings ────────────────────────────────────────────────

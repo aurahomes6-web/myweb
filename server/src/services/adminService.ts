@@ -886,6 +886,22 @@ export async function createBookingDateBlock(
             select: { id: true },
           })
           if (overlapping) throw new ConflictError('This date range overlaps an existing normal-booking block.')
+          // Backend is the source of truth: a manual block must never be
+          // created over dates already held by a non-cancelled normal booking.
+          // Airbnb reservations are deliberately NOT consulted here — manual
+          // BookingDateBlock rows never affect Airbnb availability.
+          const overlappingBooking = await tx.booking.findFirst({
+            where: {
+              propertyId,
+              status: { not: BookingStatus.CANCELLED },
+              checkIn: { lte: endDate },
+              checkOut: { gt: startDate },
+            },
+            select: { id: true },
+          })
+          if (overlappingBooking) {
+            throw new ConflictError('This date range is already occupied by a booking and cannot be blocked.')
+          }
           return tx.bookingDateBlock.create({
             data: { propertyId, startDate, endDate },
             select: { id: true, propertyId: true, startDate: true, endDate: true },

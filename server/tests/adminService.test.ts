@@ -15,6 +15,7 @@ import {
   createAirbnb,
   createBookingDateBlock,
   deleteAirbnb,
+  deleteBookingDateBlock,
   deleteProperty,
   getAirbnb,
   getBooking,
@@ -900,7 +901,13 @@ test('admin can update a normal booking when dates are available', async () => {
 test('admin cannot update a normal booking into a manually blocked range', async () => {
   const fake = makeDb()
   seedProperty(fake)
-  const booking = seedBooking(fake)
+  // The booking starts elsewhere so the manual block below can be created
+  // (blocks over existing bookings are now rejected); the UPDATE then tries to
+  // move the booking into the blocked window.
+  const booking = seedBooking(fake, {
+    checkIn: toUtcDate('2026-09-01'),
+    checkOut: toUtcDate('2026-09-03'),
+  })
   await createBookingDateBlock(asClient(fake), 'prop-1', {
     startDate: '2026-10-20',
     endDate: '2026-10-22',
@@ -960,6 +967,73 @@ test('booking date block creation acquires the property row lock', async () => {
   })
 
   assert.equal(fake.queryRawCalls.length, 1)
+})
+
+test('createBookingDateBlock rejects a range occupied by a normal booking', async () => {
+  const fake = makeDb()
+  seedProperty(fake)
+  seedBooking(fake, { checkIn: toUtcDate('2026-10-20'), checkOut: toUtcDate('2026-10-22') })
+
+  await assert.rejects(
+    () => createBookingDateBlock(asClient(fake), 'prop-1', {
+      startDate: '2026-10-21',
+      endDate: '2026-10-23',
+    }),
+    (err: unknown) => err instanceof ConflictError
+  )
+  assert.equal(fake.bookingDateBlocks.length, 0)
+})
+
+test('createBookingDateBlock accepts dates adjacent to a booking (check-out day is free)', async () => {
+  const fake = makeDb()
+  seedProperty(fake)
+  seedBooking(fake, { checkIn: toUtcDate('2026-10-20'), checkOut: toUtcDate('2026-10-22') })
+
+  const block = await createBookingDateBlock(asClient(fake), 'prop-1', {
+    startDate: '2026-10-22',
+    endDate: '2026-10-24',
+  })
+  assert.equal(block.startDate, '2026-10-22')
+  assert.equal(block.endDate, '2026-10-24')
+})
+
+test('createBookingDateBlock ignores cancelled bookings', async () => {
+  const fake = makeDb()
+  seedProperty(fake)
+  seedBooking(fake, {
+    checkIn: toUtcDate('2026-10-20'),
+    checkOut: toUtcDate('2026-10-22'),
+    status: 'CANCELLED',
+  })
+
+  const block = await createBookingDateBlock(asClient(fake), 'prop-1', {
+    startDate: '2026-10-20',
+    endDate: '2026-10-21',
+  })
+  assert.equal(block.startDate, '2026-10-20')
+})
+
+test('Airbnb availability is unchanged after a manual block is created and removed', async () => {
+  const fake = makeDb()
+  seedProperty(fake)
+  const reservation = await createAirbnb(asClient(fake), airbnbBody())
+  const blockedBefore = fake.blockedDates.length
+  assert.equal(blockedBefore, 2)
+
+  // A manual normal-booking block on dates that do not overlap the Airbnb stay.
+  const block = await createBookingDateBlock(asClient(fake), 'prop-1', {
+    startDate: '2026-11-01',
+    endDate: '2026-11-03',
+  })
+  // Creating the manual block must not touch Airbnb's legacy BlockedDate rows.
+  assert.equal(fake.blockedDates.length, blockedBefore)
+  assert.equal(fake.airbnbs.find((r) => r.id === reservation.id)?.status, 'ACTIVE')
+
+  await deleteBookingDateBlock(asClient(fake), 'prop-1', block.id)
+  // Removing the manual block must not touch Airbnb's legacy BlockedDate rows.
+  assert.equal(fake.blockedDates.length, blockedBefore)
+  assert.equal(fake.airbnbs.find((r) => r.id === reservation.id)?.status, 'ACTIVE')
+  assert.equal(fake.bookingDateBlocks.length, 0)
 })
 
 test('updateBooking snapshots the discounted effective stay total', async () => {

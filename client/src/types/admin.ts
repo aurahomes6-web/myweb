@@ -148,6 +148,49 @@ export interface AdminBookingDateBlockPayload {
   endDate: string
 }
 
+/** Per-day status used by the interactive Block Dates calendar. */
+export type AdminCalendarDayStatus = 'available' | 'booked' | 'blocked' | 'past'
+
+/** Non-personal booking metadata shown when a booked date is clicked. */
+export interface AdminCalendarBooking {
+  id: string
+  code: string
+  status: BookingStatusValue
+  checkIn: string
+  checkOut: string
+}
+
+/** Non-personal Airbnb metadata shown when an Airbnb-occupied date is clicked. */
+export interface AdminCalendarAirbnb {
+  id: string
+  reservationNumber: string
+  status: AirbnbStatusValue
+  checkIn: string
+  checkOut: string
+}
+
+/** The removable manual block covering a date (orange). */
+export interface AdminCalendarBlock {
+  id: string
+  startDate: string
+  endDate: string
+}
+
+export interface AdminCalendarDay {
+  date: string
+  status: AdminCalendarDayStatus
+  booking: AdminCalendarBooking | null
+  airbnb: AdminCalendarAirbnb | null
+  block: AdminCalendarBlock | null
+}
+
+export interface AdminCalendarAvailability {
+  propertyId: string
+  from: string
+  to: string
+  days: AdminCalendarDay[]
+}
+
 export interface AdminGuestPayload {
   fullName: string
   aadhaarNumber: string
