@@ -12,6 +12,7 @@ import paymentSettingsRoutes from './routes/paymentSettings.js'
 import homepageSettingsRoutes from './routes/homepageSettings.js'
 import promotionSettingsRoutes from './routes/promotionSettings.js'
 import marqueeNotificationRoutes from './routes/marqueeNotifications.js'
+import checkInCheckoutRoutes from './routes/checkInCheckout.js'
 import adminRoutes from './routes/admin.js'
 import managerRoutes from './routes/manager.js'
 
@@ -32,6 +33,7 @@ app.use('/api/payment-settings', paymentSettingsRoutes)
 app.use('/api/homepage-settings', homepageSettingsRoutes)
 app.use('/api/promotion-settings', promotionSettingsRoutes)
 app.use('/api/marquee-notifications', marqueeNotificationRoutes)
+app.use('/api/check-in-checkout', checkInCheckoutRoutes)
 app.use('/api/admin', adminRoutes)
 app.use('/api/manager', managerRoutes)
 

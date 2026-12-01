@@ -12,6 +12,7 @@ import { CouponsTab } from '@/components/admin/CouponsTab'
 import { ContactTab } from '@/components/admin/ContactTab'
 import { CleanupTab } from '@/components/admin/CleanupTab'
 import { BlockDatesTab } from '@/components/admin/BlockDatesTab'
+import { CheckInCheckoutSettingsTab } from '@/components/admin/CheckInCheckoutSettingsTab'
 import { DetailsTab } from '@/components/admin/DetailsTab'
 import { ManagerTab } from '@/components/admin/ManagerTab'
 import { PaymentsTab } from '@/components/admin/PaymentsTab'
@@ -40,6 +41,7 @@ const tabs = [
   { to: '/admin/contact', label: 'Contact', end: false },
   { to: '/admin/cleanup', label: 'Cleanup', end: false },
   { to: '/admin/block-dates', label: 'Block Dates', end: false },
+  { to: '/admin/check-in-checkout', label: 'Check-in & Checkout', end: false },
   { to: '/admin/details', label: 'Details', end: false },
   { to: '/admin/manager', label: 'Manager', end: false },
 ]
@@ -250,6 +252,7 @@ export function AdminShell({ onLoggedOut }: AdminShellProps) {
           <Route path="airbnb" element={<AirbnbTab />} />
           <Route path="properties" element={<PropertiesTab />} />
           <Route path="block-dates" element={<BlockDatesTab />} />
+          <Route path="check-in-checkout" element={<CheckInCheckoutSettingsTab />} />
           <Route path="details" element={<DetailsTab />} />
           <Route path="manager" element={<ManagerTab />} />
           <Route path="homepage" element={<HomepageSettingsTab />} />

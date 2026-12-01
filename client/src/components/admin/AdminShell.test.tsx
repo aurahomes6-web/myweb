@@ -20,6 +20,9 @@ vi.mock('@/components/admin/CouponsTab', () => ({ CouponsTab: () => <div>Coupons
 vi.mock('@/components/admin/ContactTab', () => ({ ContactTab: () => <div>Contact tab</div> }))
 vi.mock('@/components/admin/CleanupTab', () => ({ CleanupTab: () => <div>Cleanup tab</div> }))
 vi.mock('@/components/admin/BlockDatesTab', () => ({ BlockDatesTab: () => <div>Block dates tab</div> }))
+vi.mock('@/components/admin/CheckInCheckoutSettingsTab', () => ({
+  CheckInCheckoutSettingsTab: () => <div>Check-in and checkout tab</div>,
+}))
 vi.mock('@/components/admin/DetailsTab', () => ({ DetailsTab: () => <div>Details tab</div> }))
 vi.mock('@/components/admin/ManagerTab', () => ({ ManagerTab: () => <div>Manager tab</div> }))
 
@@ -43,6 +46,7 @@ const MORE_SECTIONS = [
   'Contact',
   'Cleanup',
   'Block Dates',
+  'Check-in & Checkout',
   'Details',
   'Manager',
 ]
@@ -87,6 +91,7 @@ describe('AdminShell navigation', () => {
       'Contact',
       'Cleanup',
       'Block Dates',
+      'Check-in & Checkout',
       'Details',
       'Manager',
       'Sign out',
@@ -126,6 +131,7 @@ describe('AdminShell navigation', () => {
       'Contact',
       'Cleanup',
       'Block Dates',
+      'Check-in & Checkout',
       'Details',
       'Manager',
       'Sign out',
@@ -211,6 +217,7 @@ describe('AdminShell desktop header', () => {
       '/admin/contact',
       '/admin/cleanup',
       '/admin/block-dates',
+      '/admin/check-in-checkout',
       '/admin/details',
       '/admin/manager',
     ])

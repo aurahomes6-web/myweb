@@ -183,6 +183,60 @@ export interface PaymentSettingsInfo {
   qrCodeUrl: string
 }
 
+export type CheckInCheckoutOptionTypeValue = 'EARLY_CHECK_IN' | 'LATE_CHECKOUT'
+
+/** One active paid early check-in / late checkout option shown to customers. */
+export interface CheckInCheckoutOptionInfo {
+  id: string
+  type: CheckInCheckoutOptionTypeValue
+  durationMinutes: number
+  durationHours: number
+  label: string
+  pricePaise: number
+}
+
+/** Public GET /api/check-in-checkout payload. Active options only. */
+export interface CheckInCheckoutSettingsInfo {
+  standardCheckInTime: string
+  standardCheckOutTime: string
+  earlyCheckInEnabled: boolean
+  lateCheckoutEnabled: boolean
+  earlyCheckInOptions: CheckInCheckoutOptionInfo[]
+  lateCheckoutOptions: CheckInCheckoutOptionInfo[]
+}
+
+export interface CheckInCheckoutRequestPayload {
+  primaryPhone: string
+  earlyCheckInOptionId?: string | null
+  lateCheckoutOptionId?: string | null
+  note?: string | null
+}
+
+export interface CheckInCheckoutRequestResult {
+  request: {
+    id: string
+    bookingCode: string
+    createdAt: string
+    earlyCheckIn: {
+      optionId: string
+      label: string
+      durationMinutes: number
+      pricePaise: number
+    } | null
+    lateCheckout: {
+      optionId: string
+      label: string
+      durationMinutes: number
+      pricePaise: number
+    } | null
+    totalPricePaise: number
+    note: string | null
+  }
+  whatsAppMessage: string
+  whatsAppUrl: string | null
+  recipient: string | null
+}
+
 export type CouponValidationStatus = 'idle' | 'loading' | 'applied' | 'error'
 
 export interface BookingResponse {

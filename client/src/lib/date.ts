@@ -102,6 +102,32 @@ export function formatShortDate(iso: string): string {
   return date.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
 }
 
+/**
+ * Format an admin-configured `HH:mm` wall-clock time as Asia/Kolkata time.
+ * The value is interpreted as India local time (the homes' timezone), so it
+ * never shifts with the visitor's browser timezone.
+ */
+export function formatIndiaTime(hhmm: string): string {
+  const [hours, minutes] = hhmm.split(':').map(Number)
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return hhmm
+  const date = new Date(
+    `2000-01-01T${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:00+05:30`
+  )
+  return new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  }).format(date)
+}
+
+/** 90 → "1.5 hours", 60 → "1 hour", 75 → "1.25 hours". */
+export function formatDurationHours(minutes: number): string {
+  const hours = minutes / 60
+  const text = Number.isInteger(hours) ? String(hours) : String(Math.round(hours * 100) / 100)
+  return `${text} hour${hours === 1 ? '' : 's'}`
+}
+
 export function formatDayShort(date: Date): string {
   return date.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
 }

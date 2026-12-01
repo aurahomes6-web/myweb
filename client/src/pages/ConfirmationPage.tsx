@@ -19,6 +19,7 @@ import { cn } from '@/lib/cn'
 import { formatShortDate, nightsBetween } from '@/lib/date'
 import { buildWhatsAppMessage, buildWhatsAppUrl, GENDER_LABEL } from '@/lib/whatsapp'
 import { fetchBooking } from '@/services/bookings'
+import { CheckInCheckoutRequest } from '@/components/booking/CheckInCheckoutRequest'
 import { PromotionBannerForPage } from '@/components/promotion/PromotionBanner'
 import { useReducedMotion } from '@/hooks/useReducedMotion'
 import type { BookingResponse } from '@/types'
@@ -456,6 +457,8 @@ export default function ConfirmationPage() {
             autoOpen={(location.state as { autoWhatsApp?: boolean } | null)?.autoWhatsApp === true}
             whatsAppOpened={(location.state as { whatsAppOpened?: boolean } | null)?.whatsAppOpened === true}
           />
+
+          <CheckInCheckoutRequest booking={booking} />
 
           {booking.status === 'CANCELLED' && booking.rejectionMessage && (
             <div

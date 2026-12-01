@@ -167,6 +167,7 @@ model Booking {
   guestRecords        Guest[]
   coupon              Coupon?         @relation(fields: [couponId], references: [id], onDelete: SetNull)
   couponUsage         CouponUsage?
+  checkInCheckoutRequest CheckInCheckoutRequest?
 
   @@index([propertyId, checkIn, checkOut])
   @@index([status])
@@ -367,10 +368,68 @@ model MarqueeNotification {
   @@index([isActive, sort])
 }
 
+/// Global check-in/checkout configuration. A single singleton row
+/// (`id` = "single"). Times are 24-hour `HH:mm` wall-clock values in
+/// Asia/Kolkata (the homes' local time); no timezone conversion is applied.
+model CheckInCheckoutSettings {
+  id                    String   @id @default("single")
+  standardCheckInTime   String   @default("14:00")
+  standardCheckOutTime  String   @default("11:00")
+  earlyCheckInEnabled   Boolean  @default(true)
+  lateCheckoutEnabled   Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
+/// An admin-defined paid early check-in / late checkout option. Durations are
+/// stored as whole minutes so fractional hours (1.5 h = 90) are exact; prices
+/// are integer paise. Nothing is hard-coded — admins create every option.
+model CheckInCheckoutOption {
+  id              String                  @id @default(cuid())
+  type            CheckInCheckoutOptionType
+  durationMinutes Int
+  label           String
+  pricePaise      Int
+  isActive        Boolean                 @default(true)
+  sortOrder       Int                     @default(0)
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+
+  @@index([type, sortOrder])
+}
+
+/// A customer's post-booking request. One row per booking prevents duplicate
+/// accidental submissions. Option label/duration/price are snapshotted so later
+/// admin edits or deletions never rewrite a historical request. Submitting this
+/// row never changes booking dates, status, standard times or payment amounts.
+model CheckInCheckoutRequest {
+  id                       String   @id @default(cuid())
+  bookingId                String   @unique
+  earlyCheckInOptionId     String?
+  earlyCheckInLabel        String?
+  earlyCheckInDurationMinutes Int?
+  earlyCheckInPricePaise   Int?
+  lateCheckoutOptionId     String?
+  lateCheckoutLabel        String?
+  lateCheckoutDurationMinutes Int?
+  lateCheckoutPricePaise   Int?
+  totalPricePaise          Int      @default(0)
+  note                     String?
+  createdAt                DateTime @default(now())
+  booking                  Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+}
+
 enum BookingStatus {
   PENDING
   CONFIRMED
   CANCELLED
+}
+
+enum CheckInCheckoutOptionType {
+  EARLY_CHECK_IN
+  LATE_CHECKOUT
 }
 
 enum GuestGender {

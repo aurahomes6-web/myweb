@@ -66,6 +66,14 @@ import {
   adminUpdateMarqueeNotificationHandler,
 } from '../controllers/marqueeNotificationController.js'
 import {
+  adminCreateCheckInCheckoutOptionHandler,
+  adminDeleteCheckInCheckoutOptionHandler,
+  adminGetCheckInCheckoutSettingsHandler,
+  adminReorderCheckInCheckoutOptionsHandler,
+  adminUpdateCheckInCheckoutOptionHandler,
+  adminUpdateCheckInCheckoutSettingsHandler,
+} from '../controllers/checkInCheckoutController.js'
+import {
   exportDetailsExcelHandler,
   exportDetailsPdfHandler,
   listDetailsHandler,
@@ -206,6 +214,40 @@ router.post(
   adminUploadPromotionImageHandler
 )
 router.delete('/promotion-settings/image', requireCsrfHeader, auth, adminDeletePromotionImageHandler)
+
+// Post-booking early check-in / late checkout configuration. Admin-only reads;
+// every mutation also carries the CSRF header.
+router.get('/check-in-checkout-settings', auth, adminGetCheckInCheckoutSettingsHandler)
+router.put(
+  '/check-in-checkout-settings',
+  requireCsrfHeader,
+  auth,
+  adminUpdateCheckInCheckoutSettingsHandler
+)
+router.post(
+  '/check-in-checkout-options',
+  requireCsrfHeader,
+  auth,
+  adminCreateCheckInCheckoutOptionHandler
+)
+router.put(
+  '/check-in-checkout-options/reorder',
+  requireCsrfHeader,
+  auth,
+  adminReorderCheckInCheckoutOptionsHandler
+)
+router.patch(
+  '/check-in-checkout-options/:id',
+  requireCsrfHeader,
+  auth,
+  adminUpdateCheckInCheckoutOptionHandler
+)
+router.delete(
+  '/check-in-checkout-options/:id',
+  requireCsrfHeader,
+  auth,
+  adminDeleteCheckInCheckoutOptionHandler
+)
 
 router.get('/marquee-notifications', auth, adminListMarqueeNotificationsHandler)
 router.post(

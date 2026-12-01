@@ -350,6 +350,53 @@ export interface AdminPromotionSettingsPayload {
   showOnTracking: boolean
 }
 
+export type AdminCheckInCheckoutOptionType = 'EARLY_CHECK_IN' | 'LATE_CHECKOUT'
+
+/** One configurable early check-in / late checkout option (admin view). */
+export interface AdminCheckInCheckoutOption {
+  id: string
+  type: AdminCheckInCheckoutOptionType
+  durationMinutes: number
+  durationHours: number
+  label: string
+  pricePaise: number
+  isActive: boolean
+  sortOrder: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AdminCheckInCheckoutSettings {
+  standardCheckInTime: string
+  standardCheckOutTime: string
+  earlyCheckInEnabled: boolean
+  lateCheckoutEnabled: boolean
+  earlyCheckInOptions: AdminCheckInCheckoutOption[]
+  lateCheckoutOptions: AdminCheckInCheckoutOption[]
+}
+
+export interface AdminCheckInCheckoutOptionCreatePayload {
+  type: AdminCheckInCheckoutOptionType
+  durationHours: number
+  label: string
+  pricePaise: number
+  isActive?: boolean
+}
+
+export interface AdminCheckInCheckoutOptionUpdatePayload {
+  durationHours?: number
+  label?: string
+  pricePaise?: number
+  isActive?: boolean
+}
+
+export interface AdminCheckInCheckoutSettingsUpdatePayload {
+  standardCheckInTime: string
+  standardCheckOutTime: string
+  earlyCheckInEnabled: boolean
+  lateCheckoutEnabled: boolean
+}
+
 export interface AdminMarqueeNotification {
   id: string
   message: string

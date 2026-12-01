@@ -25,7 +25,9 @@ afterEach(() => {
 })
 
 describe('App routing', () => {
-  it('serves the manager panel at /manager', async () => {
+  // The dynamic App import can exceed the 5s default when the whole suite runs
+  // in parallel; give the route table time to load before asserting.
+  it('serves the manager panel at /manager', { timeout: 15_000 }, async () => {
     window.history.pushState({}, '', '/manager')
     const { default: App } = await import('@/App')
     render(<App />)

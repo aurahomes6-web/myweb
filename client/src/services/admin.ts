@@ -7,6 +7,11 @@ import type {
   AdminBookingDateBlock,
   AdminBookingDateBlockPayload,
   AdminCalendarAvailability,
+  AdminCheckInCheckoutOption,
+  AdminCheckInCheckoutOptionCreatePayload,
+  AdminCheckInCheckoutOptionUpdatePayload,
+  AdminCheckInCheckoutSettings,
+  AdminCheckInCheckoutSettingsUpdatePayload,
   AdminCleanupResult,
   AdminContactSettings,
   AdminCoupon,
@@ -454,6 +459,64 @@ export async function resetAdminPromotionImage(): Promise<AdminPromotionSettings
     method: 'DELETE',
   })
   return body.settings
+}
+
+// ── check-in & checkout settings ─────────────────────────────────────────────
+
+export async function fetchAdminCheckInCheckoutSettings(): Promise<AdminCheckInCheckoutSettings> {
+  const body = await request<{ settings: AdminCheckInCheckoutSettings }>(
+    '/check-in-checkout-settings'
+  )
+  return body.settings
+}
+
+export async function updateAdminCheckInCheckoutSettings(
+  payload: AdminCheckInCheckoutSettingsUpdatePayload
+): Promise<AdminCheckInCheckoutSettings> {
+  const body = await request<{ settings: AdminCheckInCheckoutSettings }>(
+    '/check-in-checkout-settings',
+    { method: 'PUT', body: JSON.stringify(payload) }
+  )
+  return body.settings
+}
+
+export async function createAdminCheckInCheckoutOption(
+  payload: AdminCheckInCheckoutOptionCreatePayload
+): Promise<AdminCheckInCheckoutOption> {
+  const body = await request<{ option: AdminCheckInCheckoutOption }>(
+    '/check-in-checkout-options',
+    { method: 'POST', body: JSON.stringify(payload) }
+  )
+  return body.option
+}
+
+export async function updateAdminCheckInCheckoutOption(
+  id: string,
+  payload: AdminCheckInCheckoutOptionUpdatePayload
+): Promise<AdminCheckInCheckoutOption> {
+  const body = await request<{ option: AdminCheckInCheckoutOption }>(
+    `/check-in-checkout-options/${encodeURIComponent(id)}`,
+    { method: 'PATCH', body: JSON.stringify(payload) }
+  )
+  return body.option
+}
+
+export async function deleteAdminCheckInCheckoutOption(id: string): Promise<{ deleted: true }> {
+  return request<{ deleted: true }>(
+    `/check-in-checkout-options/${encodeURIComponent(id)}`,
+    { method: 'DELETE' }
+  )
+}
+
+export async function reorderAdminCheckInCheckoutOptions(
+  type: AdminCheckInCheckoutOption['type'],
+  ids: string[]
+): Promise<AdminCheckInCheckoutOption[]> {
+  const body = await request<{ options: AdminCheckInCheckoutOption[] }>(
+    '/check-in-checkout-options/reorder',
+    { method: 'PUT', body: JSON.stringify({ type, ids }) }
+  )
+  return body.options
 }
 
 export async function fetchAdminMarqueeNotifications(): Promise<AdminMarqueeNotification[]> {

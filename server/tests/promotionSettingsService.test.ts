@@ -207,7 +207,7 @@ test('updatePromotionSettings persists every field across requests', async () =>
 test('promotion validation accepts a full payload and rejects bad switches', () => {
   assert.equal(parsePromotionSettingsUpdate(validInput()).ok, true)
 
-  const missingSwitch = validInput() as Record<string, unknown>
+  const missingSwitch = validInput() as unknown as Record<string, unknown>
   delete missingSwitch.showCopy
   assert.equal(parsePromotionSettingsUpdate(missingSwitch).ok, false)
 
