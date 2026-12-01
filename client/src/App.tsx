@@ -10,6 +10,7 @@ import PropertyDetailPage from '@/pages/PropertyDetailPage'
 import BookingPage from '@/pages/BookingPage'
 import ConfirmationPage from '@/pages/ConfirmationPage'
 import TrackBookingPage from '@/pages/TrackBookingPage'
+import ReviewsPage from '@/pages/ReviewsPage'
 import AirbnbBookingPage from '@/pages/AirbnbBookingPage'
 import NotFoundPage from '@/pages/NotFoundPage'
 import AdminPage from '@/pages/AdminPage'
@@ -36,6 +37,7 @@ function AppShell() {
             <Route path="/book" element={<BookingPage />} />
             <Route path="/confirmation" element={<ConfirmationPage />} />
             <Route path="/track" element={<TrackBookingPage />} />
+            <Route path="/reviews" element={<ReviewsPage />} />
             <Route path="/airbnb" element={<AirbnbBookingPage />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
