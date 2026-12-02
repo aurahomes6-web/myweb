@@ -90,6 +90,9 @@ class FakeDb {
   propertyImage: any = {
     count: async () => 0,
   }
+  workWageEntry: any = {
+    count: async () => 0,
+  }
 
   $transaction = (async (fn: (tx: never) => unknown) =>
     (fn as (tx: FakeDb) => Promise<unknown>)(this)) as unknown as PrismaClient['$transaction']
@@ -1181,6 +1184,17 @@ test('deleteProperty succeeds only for an empty property', async () => {
   const result = await deleteProperty(asClient(fake), 'prop-1')
   assert.deepStrictEqual(result, { deleted: true })
   assert.equal(fake.properties.length, 0)
+})
+
+test('deleteProperty is refused once wage history exists', async () => {
+  const fake = makeDb()
+  seedProperty(fake)
+  fake.workWageEntry.count = async () => 1
+  await assert.rejects(
+    () => deleteProperty(asClient(fake), 'prop-1'),
+    (err: unknown) => err instanceof ConflictError
+  )
+  assert.equal(fake.properties.length, 1)
 })
 
 test('deleteProperty rejects unknown id', async () => {

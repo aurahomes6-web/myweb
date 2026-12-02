@@ -42,6 +42,9 @@ model Property {
   bookingDateBlocks  BookingDateBlock[]
   managerChecklistItems      ManagerChecklistItem[]
   managerChecklistCompletions ManagerChecklistCompletion[]
+  wageSettings                PropertyWageSetting[]
+  workAssignments             WorkAssignment[]
+  workWageEntries             WorkWageEntry[]
 
   @@index([slug])
   @@index([sortOrder])
@@ -62,6 +65,7 @@ model ManagerUser {
   createdAt    DateTime                     @default(now())
   updatedAt    DateTime                     @updatedAt
   completions  ManagerChecklistCompletion[]
+  workAssignments WorkAssignment[]
 
   @@index([isActive])
 }
@@ -112,6 +116,142 @@ model ManagerChecklistCompletion {
   @@unique([itemId, managerId, dateKey])
   @@index([propertyId, dateKey])
   @@index([managerId, dateKey])
+}
+
+// ── Worker wages ────────────────────────────────────────────────────────────
+//
+// Monetary values are integer paise everywhere. A completed scope stores a
+// SNAPSHOT of the wage category label and amount, so editing a category later
+// never rewrites history.
+
+/// A housekeeping worker who can be assigned to a completed work scope.
+model Worker {
+  id          String   @id @default(cuid())
+  name        String
+  phone       String?
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  assignments WorkAssignment[]
+  wageEntries WorkWageEntry[]
+
+  @@index([isActive])
+}
+
+/// An admin-defined wage category. One amount per completed work scope — never
+/// per checklist task.
+model WageCategory {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  /// Integer paise (₹500 → 50000).
+  amountPaise Int
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  propertySettings PropertyWageSetting[]
+  wageEntries      WorkWageEntry[]
+
+  @@index([isActive])
+}
+
+/// The configured default wage category for one scope: an individual penthouse
+/// (`scopeKey` = propertyId) or all three penthouses together (`ALL_THREE`).
+/// This only sets the DEFAULT; a manager still selects the applicable category
+/// when confirming work, and the wage entry snapshots the chosen amount.
+model PropertyWageSetting {
+  id             String         @id @default(cuid())
+  /// propertyId, or "ALL_THREE" for the combined scope.
+  scopeKey       String         @unique
+  scopeType      WageScopeType
+  propertyId     String?        @unique
+  wageCategoryId String
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  property       Property?      @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  wageCategory   WageCategory   @relation(fields: [wageCategoryId], references: [id], onDelete: Restrict)
+
+  @@index([scopeType])
+}
+
+/// The manager-assigned worker for a work scope on a day. This row exists even
+/// while the checklist is incomplete, which is how pending work reaches the
+/// admin dashboard. A wage entry is only created once every required task is
+/// complete.
+model WorkAssignment {
+  id          String        @id @default(cuid())
+  managerId   String
+  workerId    String
+  /// Local YYYY-MM-DD, matching ManagerChecklistCompletion.dateKey.
+  workDate    String
+  /// propertyId, or "ALL_THREE".
+  scopeKey    String
+  scopeType   WageScopeType
+  propertyId  String?
+  status      WorkStatus    @default(INCOMPLETE)
+  completedAt DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  manager     ManagerUser   @relation(fields: [managerId], references: [id], onDelete: Cascade)
+  worker      Worker        @relation(fields: [workerId], references: [id], onDelete: Restrict)
+  property    Property?     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@unique([workDate, scopeKey])
+  @@index([status, workDate])
+  @@index([workerId, workDate])
+}
+
+/// ONE wage entry per completed (workDate, scope). The category name and amount
+/// are snapshotted; editing or deactivating the category never changes history.
+model WorkWageEntry {
+  id                 String           @id @default(cuid())
+  workerId           String
+  workDate           String
+  /// propertyId, or "ALL_THREE".
+  scopeKey           String
+  scopeType          WageScopeType
+  propertyId         String?
+  wageCategoryId     String
+  wageCategoryName   String
+  /// Integer paise snapshot at completion time.
+  amountPaise        Int
+  /// Deterministic audit reference for the checklist state used to create this.
+  checklistRef       String
+  /// Checklist items that were complete when this entry was created.
+  completedItemIds   String[]
+  taskCount          Int
+  completedTaskCount Int
+  completedAt        DateTime
+  settlementStatus   SettlementStatus @default(UNSETTLED)
+  settlementId       String?
+  settledAt          DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  worker             Worker           @relation(fields: [workerId], references: [id], onDelete: Restrict)
+  property           Property?        @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  wageCategory       WageCategory     @relation(fields: [wageCategoryId], references: [id], onDelete: Restrict)
+  settlement         WageSettlement?  @relation(fields: [settlementId], references: [id], onDelete: Restrict)
+
+  @@unique([workDate, scopeKey])
+  @@index([workerId, workDate])
+  @@index([settlementStatus, workDate])
+  @@index([propertyId, workDate])
+}
+
+/// A permanent record of one FULL settlement. Entries are never deleted; a
+/// settled entry keeps pointing at this row for historical reporting.
+model WageSettlement {
+  id            String         @id @default(cuid())
+  /// Server-computed sum of the settled entries, in paise.
+  amountPaise   Int
+  /// Local YYYY-MM-DD payment date.
+  paymentDate   String
+  paymentMethod String
+  referenceNote String?
+  entryCount    Int
+  createdAt     DateTime       @default(now())
+  entries       WorkWageEntry[]
+
+  @@index([paymentDate])
 }
 
 /// A single admin-defined “THE SPACE” card shown on the public property page.
@@ -467,4 +607,20 @@ enum PaymentStatus {
   PENDING
   ACCEPTED
   REJECTED
+}
+
+/// A completed-work scope is either one penthouse or all three together.
+enum WageScopeType {
+  INDIVIDUAL
+  ALL_THREE
+}
+
+enum WorkStatus {
+  INCOMPLETE
+  COMPLETE
+}
+
+enum SettlementStatus {
+  UNSETTLED
+  SETTLED
 }

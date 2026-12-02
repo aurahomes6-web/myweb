@@ -451,3 +451,162 @@ export interface AdminPayment {
   discountPaise: number | null
   finalPricePaise: number | null
 }
+
+// ── worker wages + payroll settlement ───────────────────────────────────────
+
+export type WageScopeTypeValue = 'INDIVIDUAL' | 'ALL_THREE'
+export type WageSettlementStatusValue = 'UNSETTLED' | 'SETTLED'
+
+export interface AdminWorker {
+  id: string
+  name: string
+  phone: string | null
+  isActive: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AdminWorkerInput {
+  name: string
+  phone?: string | null
+  isActive?: boolean
+}
+
+export interface AdminWorkerUpdate {
+  name?: string
+  phone?: string | null
+  isActive?: boolean
+}
+
+export interface AdminWageCategory {
+  id: string
+  name: string
+  /** Integer paise. */
+  amountPaise: number
+  isActive: boolean
+  createdAt: string
+  updatedAt: string
+  /** Historical wage entries referencing this category. */
+  usageCount: number
+  /** Scope keys whose configured default is this category. */
+  configuredScopeKeys: string[]
+}
+
+export interface AdminWageCategoryInput {
+  name: string
+  amountPaise: number
+  isActive?: boolean
+}
+
+export interface AdminWageCategoryUpdate {
+  name?: string
+  amountPaise?: number
+  isActive?: boolean
+}
+
+export interface AdminWageScopeSetting {
+  scopeKey: string
+  scopeType: WageScopeTypeValue
+  propertyId: string | null
+  propertyName: string
+  wageCategoryId: string | null
+  wageCategoryName: string | null
+  amountPaise: number | null
+}
+
+export interface AdminWageSettings {
+  scopes: AdminWageScopeSetting[]
+  categories: AdminWageCategory[]
+}
+
+export interface AdminWorkPendingTask {
+  propertyId: string
+  propertyName: string
+  itemId: string
+  title: string
+}
+
+export interface AdminIncompleteWork {
+  id: string
+  managerId: string
+  workerId: string
+  workerName: string
+  workDate: string
+  scopeKey: string
+  scopeType: WageScopeTypeValue
+  propertyId: string | null
+  propertyName: string
+  pendingTasks: AdminWorkPendingTask[]
+  progress: { total: number; completed: number; remaining: number; percent: number }
+  lastUpdatedAt: string
+}
+
+export interface AdminWageEntry {
+  id: string
+  workerId: string
+  workerName: string
+  workDate: string
+  scopeKey: string
+  scopeType: WageScopeTypeValue
+  propertyId: string | null
+  propertyName: string
+  wageCategoryId: string
+  wageCategoryName: string
+  /** Integer paise snapshot taken at completion time. */
+  amountPaise: number
+  checklistRef: string
+  completedItemIds: string[]
+  taskCount: number
+  completedTaskCount: number
+  completedAt: string
+  settlementStatus: WageSettlementStatusValue
+  settlementId: string | null
+  settledAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AdminWageSummary {
+  from: string
+  to: string
+  entryCount: number
+  settledCount: number
+  unsettledCount: number
+  totalEarnedPaise: number
+  settledPaise: number
+  unsettledPaise: number
+}
+
+export interface AdminWageFilter {
+  from: string
+  to: string
+  preset: 'month' | 'week' | 'custom'
+  month: string | null
+  week: string | null
+  workerId: string | null
+  propertyId: string | null
+}
+
+export interface AdminWageLedger {
+  filter: AdminWageFilter
+  entries: AdminWageEntry[]
+  summary: AdminWageSummary
+}
+
+export interface AdminWageSettlement {
+  id: string
+  amountPaise: number
+  paymentDate: string
+  paymentMethod: string
+  referenceNote: string | null
+  entryCount: number
+  createdAt: string
+  entryIds: string[]
+}
+
+export interface AdminSettlementInput {
+  entryIds: string[]
+  paymentDate: string
+  paymentMethod: string
+  referenceNote?: string | null
+}

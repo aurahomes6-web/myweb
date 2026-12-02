@@ -11,6 +11,11 @@ import {
   managerPropertiesHandler,
   managerReportHandler,
 } from '../controllers/managerController.js'
+import {
+  managerWorkCompletionHandler,
+  managerWorkStatusHandler,
+  managerWorkersHandler,
+} from '../controllers/managerWageController.js'
 
 /**
  * Manager API — mounted at /api/manager, deliberately separate from /api/admin.
@@ -41,5 +46,12 @@ router.post(
   managerCompletionHandler
 )
 router.post('/report', requireManagerCsrfHeader, auth, managerReportHandler)
+
+// Work completion + wage confirmation. The checklist itself still lives on the
+// existing routes above; these only assign a worker and, when every required
+// task is ticked, create exactly one wage entry for the completed scope.
+router.get('/workers', auth, managerWorkersHandler)
+router.get('/work', auth, managerWorkStatusHandler)
+router.post('/work/complete', requireManagerCsrfHeader, auth, managerWorkCompletionHandler)
 
 export default router

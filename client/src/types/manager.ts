@@ -57,6 +57,83 @@ export interface ManagerReportPrepared {
   dateKey: string
 }
 
+// ── work completion + wages (manager side) ─────────────────────────────────
+
+export interface ManagerWorker {
+  id: string
+  name: string
+  phone: string | null
+  isActive: boolean
+}
+
+export interface ManagerWorkPendingTask {
+  propertyId: string
+  propertyName: string
+  itemId: string
+  title: string
+}
+
+export interface ManagerWageCategoryOption {
+  id: string
+  name: string
+  amountPaise: number
+  isDefault: boolean
+}
+
+export interface ManagerWageEntry {
+  id: string
+  workerId: string
+  workerName: string
+  workDate: string
+  scopeKey: string
+  scopeType: 'INDIVIDUAL' | 'ALL_THREE'
+  propertyId: string | null
+  propertyName: string
+  wageCategoryId: string
+  wageCategoryName: string
+  amountPaise: number
+  checklistRef: string
+  completedItemIds: string[]
+  taskCount: number
+  completedTaskCount: number
+  completedAt: string
+  settlementStatus: 'UNSETTLED' | 'SETTLED'
+  settlementId: string | null
+  settledAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface ManagerWorkStatus {
+  scopeKey: string
+  scopeType: 'INDIVIDUAL' | 'ALL_THREE'
+  propertyId: string | null
+  propertyName: string
+  dateKey: string
+  progress: ManagerChecklistProgress
+  pendingTasks: ManagerWorkPendingTask[]
+  canComplete: boolean
+  assignedWorkerId: string | null
+  existingEntry: ManagerWageEntry | null
+  wageCategories: ManagerWageCategoryOption[]
+}
+
+export interface ManagerWorkConfirmResult {
+  status: 'INCOMPLETE' | 'COMPLETE'
+  assignment: {
+    id: string
+    workerId: string
+    workDate: string
+    scopeKey: string
+    status: 'INCOMPLETE' | 'COMPLETE'
+    updatedAt: string
+  }
+  pendingTasks: ManagerWorkPendingTask[]
+  progress: ManagerChecklistProgress
+  entry: ManagerWageEntry | null
+  duplicate: boolean
+}
+
 // ── admin-side checklist configuration (Admin → Manager) ────────────────────
 
 export interface AdminChecklistItem {

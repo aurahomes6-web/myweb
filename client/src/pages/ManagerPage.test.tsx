@@ -16,6 +16,9 @@ const api = vi.hoisted(() => ({
   fetchManagerConfig: vi.fn(),
   fetchManagerChecklist: vi.fn(),
   setManagerChecklistCompletion: vi.fn(),
+  fetchManagerWorkers: vi.fn(),
+  fetchManagerWorkStatus: vi.fn(),
+  completeManagerWork: vi.fn(),
   prepareManagerReport: vi.fn(),
   ManagerApiError: class ManagerApiError extends Error {
     status: number
@@ -92,6 +95,28 @@ function installFakeServer(store: Record<string, string[]> = {}) {
   api.fetchManagerChecklist.mockImplementation(async (propertyId: string, dateKey?: string) =>
     buildChecklist(propertyId, dateKey ?? TODAY, store[`${propertyId}:${dateKey ?? TODAY}`] ?? [])
   )
+  // The existing flow tests focus on the date-first checklist. The work panel
+  // gets its own coverage in WorkerWagesFlow.test.tsx; here it is kept empty so
+  // task titles are not duplicated in the DOM.
+  api.fetchManagerWorkers.mockResolvedValue([
+    { id: 'w1', name: 'Worker One', phone: null, isActive: true },
+  ])
+  api.fetchManagerWorkStatus.mockImplementation(async (scopeKey: string, dateKey: string) => ({
+    scopeKey,
+    scopeType: scopeKey === 'ALL_THREE' ? 'ALL_THREE' : 'INDIVIDUAL',
+    propertyId: scopeKey === 'ALL_THREE' ? null : scopeKey,
+    propertyName:
+      scopeKey === 'ALL_THREE'
+        ? 'All three penthouses together'
+        : PROPERTIES.find((property) => property.id === scopeKey)?.name ?? scopeKey,
+    dateKey,
+    progress: { total: 0, completed: 0, remaining: 0, percent: 0 },
+    pendingTasks: [],
+    canComplete: false,
+    assignedWorkerId: null,
+    existingEntry: null,
+    wageCategories: [{ id: 'c1', name: 'Standard cleaning', amountPaise: 50000, isDefault: true }],
+  }))
   api.setManagerChecklistCompletion.mockImplementation(
     async (propertyId: string, itemId: string, completed: boolean, dateKey?: string) => {
       const key = `${propertyId}:${dateKey ?? TODAY}`

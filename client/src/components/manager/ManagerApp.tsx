@@ -9,12 +9,21 @@ import {
   Send,
 } from 'lucide-react'
 import Button from '@/components/ui/Button'
-import { Field, TextArea, TextInput } from '@/components/admin/AdminFormControls'
+import {
+  ErrorBanner,
+  Field,
+  Select,
+  TextArea,
+  TextInput,
+} from '@/components/admin/AdminFormControls'
 import {
   ManagerApiError,
+  completeManagerWork,
   fetchManagerChecklist,
   fetchManagerConfig,
   fetchManagerProperties,
+  fetchManagerWorkers,
+  fetchManagerWorkStatus,
   managerLogout,
   prepareManagerReport,
   setManagerChecklistCompletion,
@@ -22,7 +31,13 @@ import {
 import { MAX_MANAGER_REPORT_LENGTH } from '@/components/admin/managerLimits'
 import { cn } from '@/lib/cn'
 import { formatDayMonthYear, isISODate, toISODate, today } from '@/lib/date'
-import type { ManagerChecklist, ManagerProperty } from '@/types/manager'
+import { formatINR } from '@/lib/money'
+import type {
+  ManagerChecklist,
+  ManagerProperty,
+  ManagerWorker,
+  ManagerWorkStatus,
+} from '@/types/manager'
 
 /**
  * The manager panel — a phone-first operational screen, DATE-FIRST.
@@ -73,6 +88,18 @@ export function ManagerApp({ onLoggedOut }: { onLoggedOut: () => void }) {
   const [reportError, setReportError] = useState<string | null>(null)
   const [sendingReport, setSendingReport] = useState(false)
 
+  // Work completion + wage confirmation. A wage is always ONE amount for the
+  // whole scope; the manager never prices individual checklist tasks.
+  const [workers, setWorkers] = useState<ManagerWorker[]>([])
+  const [workScopeAllThree, setWorkScopeAllThree] = useState(false)
+  const [workStatus, setWorkStatus] = useState<ManagerWorkStatus | null>(null)
+  const [workLoading, setWorkLoading] = useState(false)
+  const [workError, setWorkError] = useState<string | null>(null)
+  const [selectedWorkerId, setSelectedWorkerId] = useState('')
+  const [selectedCategoryId, setSelectedCategoryId] = useState('')
+  const [confirmingWork, setConfirmingWork] = useState(false)
+  const [workNotice, setWorkNotice] = useState<string | null>(null)
+
   // Guards against a slow response for an old selection overwriting a newer one.
   const requestId = useRef(0)
 
@@ -105,10 +132,11 @@ export function ManagerApp({ onLoggedOut }: { onLoggedOut: () => void }) {
   // Properties + WhatsApp availability, then restore the last day/home.
   useEffect(() => {
     let active = true
-    Promise.all([fetchManagerProperties(), fetchManagerConfig()])
-      .then(([list, config]) => {
+    Promise.all([fetchManagerProperties(), fetchManagerConfig(), fetchManagerWorkers()])
+      .then(([list, config, workList]) => {
         if (!active) return
         setProperties(list)
+        setWorkers(workList)
         setWhatsappConfigured(config.whatsappConfigured)
         const stored = readStoredSelection()
         // Functional updates: never discard a day/home the manager already picked
@@ -144,6 +172,104 @@ export function ManagerApp({ onLoggedOut }: { onLoggedOut: () => void }) {
   useEffect(() => {
     void loadChecklist(selectedDate, propertyId)
   }, [selectedDate, propertyId, loadChecklist])
+
+  // Load the completion state for the chosen scope (this penthouse, or all three
+  // together). The server tells us the exact pending tasks and the active wage
+  // categories; it never trusts a wage amount from this screen.
+  const workScopeKey = workScopeAllThree ? 'ALL_THREE' : checklist?.propertyId ?? ''
+  useEffect(() => {
+    if (!ready || !checklist || !workScopeKey) {
+      setWorkStatus(null)
+      setWorkLoading(false)
+      return
+    }
+    let active = true
+    setWorkLoading(true)
+    setWorkError(null)
+    setWorkNotice(null)
+    fetchManagerWorkStatus(workScopeKey, checklist.dateKey)
+      .then((status) => {
+        if (!active) return
+        setWorkStatus(status)
+        setSelectedWorkerId((current) =>
+          current && workers.some((worker) => worker.id === current && worker.isActive)
+            ? current
+            : status.assignedWorkerId ??
+              workers.find((worker) => worker.isActive)?.id ??
+              ''
+        )
+        const preferred =
+          status.wageCategories.find((category) => category.isDefault) ??
+          status.wageCategories[0]
+        setSelectedCategoryId((current) =>
+          current && status.wageCategories.some((category) => category.id === current)
+            ? current
+            : preferred?.id ?? ''
+        )
+      })
+      .catch((cause) => {
+        if (!active) return
+        setWorkStatus(null)
+        setWorkError(message(cause))
+      })
+      .finally(() => {
+        if (active) setWorkLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [ready, checklist?.propertyId, checklist?.dateKey, checklist?.progress.completed, workScopeKey, workers])
+
+  async function handleConfirmWork(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!checklist || !workStatus) return
+    if (!selectedWorkerId) {
+      setWorkError('Choose the worker responsible for this work.')
+      return
+    }
+    if (!selectedCategoryId) {
+      setWorkError('Choose the applicable wage category.')
+      return
+    }
+    setConfirmingWork(true)
+    setWorkError(null)
+    setWorkNotice(null)
+    try {
+      const result = await completeManagerWork({
+        scope: workStatus.scopeKey,
+        date: checklist.dateKey,
+        workerId: selectedWorkerId,
+        wageCategoryId: selectedCategoryId,
+      })
+      setWorkStatus((current) =>
+        current
+          ? {
+              ...current,
+              pendingTasks: result.pendingTasks,
+              progress: result.progress,
+              canComplete: result.pendingTasks.length === 0 && result.progress.total > 0,
+              existingEntry: result.entry ?? current.existingEntry,
+              assignedWorkerId: selectedWorkerId,
+            }
+          : current
+      )
+      if (result.entry) {
+        setWorkNotice(
+          result.duplicate
+            ? 'This work was already confirmed — showing the existing wage entry. No duplicate was created.'
+            : `Work confirmed. One wage entry created: ${formatINR(result.entry.amountPaise)}.`
+        )
+      } else {
+        setWorkNotice(
+          `Worker saved for ${formatDayMonthYear(checklist.dateKey)}, but the work is still incomplete. No wage was created.`
+        )
+      }
+    } catch (cause) {
+      setWorkError(message(cause))
+    } finally {
+      setConfirmingWork(false)
+    }
+  }
 
   function chooseDate(next: string) {
     setSelectedDate(next)
@@ -470,7 +596,207 @@ export function ManagerApp({ onLoggedOut }: { onLoggedOut: () => void }) {
             </motion.p>
           )}
 
-        {/* 4 — report to admin, filed under the same day + home. */}
+        {/* 4 — complete work + confirm the single wage for the scope. */}
+        {ready && checklist ? (
+          <motion.section
+            key={`work:${checklist.dateKey}:${workScopeKey}`}
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className="glass rounded-3xl p-5 shadow-card"
+          >
+            <h2 className="font-display text-lg font-semibold text-text-primary">
+              Complete work &amp; confirm wage
+            </h2>
+            <p className="mt-1 text-xs text-text-muted">
+              One wage is paid for the completed scope. Tasks are never priced individually.
+            </p>
+
+            <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Work scope">
+              <Button
+                type="button"
+                size="sm"
+                variant={workScopeAllThree ? 'ghost' : 'secondary'}
+                onClick={() => setWorkScopeAllThree(false)}
+                aria-pressed={!workScopeAllThree}
+              >
+                This penthouse
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={workScopeAllThree ? 'secondary' : 'ghost'}
+                onClick={() => setWorkScopeAllThree(true)}
+                aria-pressed={workScopeAllThree}
+              >
+                All three together
+              </Button>
+            </div>
+
+            {workLoading ? (
+              <p className="mt-5 flex items-center gap-2 text-sm text-text-muted" role="status">
+                <Loader2 size={16} className="animate-spin" /> Checking completion…
+              </p>
+            ) : workError ? (
+              <div className="mt-4">
+                <ErrorBanner message={workError} />
+              </div>
+            ) : workStatus ? (
+              <div className="mt-5 flex flex-col gap-4">
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="font-display text-xl font-semibold text-text-primary">
+                    {workStatus.progress.completed} of {workStatus.progress.total} tasks done
+                  </p>
+                  <p className="text-xs text-text-muted">
+                    {workStatus.progress.remaining} pending · {workStatus.progress.percent}%
+                  </p>
+                </div>
+
+                {workStatus.pendingTasks.length > 0 ? (
+                  <div
+                    role="alert"
+                    className="rounded-2xl border border-magenta/40 bg-magenta/10 p-4 text-sm text-magenta-bright"
+                  >
+                    <p className="font-semibold">Work is not complete — no wage will be created.</p>
+                    <p className="mt-1 text-xs">
+                      {formatDayMonthYear(workStatus.dateKey)} · {workStatus.propertyName} ·
+                      Worker:{' '}
+                      {workers.find((worker) => worker.id === selectedWorkerId)?.name ??
+                        'not selected yet'}
+                    </p>
+                    <p className="mt-2 text-xs font-semibold uppercase tracking-[0.14em]">
+                      Pending tasks
+                    </p>
+                    <ul className="mt-1 list-disc pl-5 text-xs">
+                      {workStatus.pendingTasks.map((task) => (
+                        <li key={task.itemId}>
+                          {workStatus.scopeType === 'ALL_THREE'
+                            ? `${task.propertyName}: ${task.title}`
+                            : task.title}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : workStatus.progress.total === 0 ? (
+                  <p className="rounded-2xl border border-surface-300/40 bg-surface-100/30 p-4 text-sm text-text-muted">
+                    No checklist tasks are configured for this scope yet. Ask the admin to add
+                    tasks before confirming work.
+                  </p>
+                ) : (
+                  <p className="rounded-2xl border border-cyan/40 bg-cyan/10 p-4 text-sm text-cyan-bright">
+                    All required tasks are complete. Confirm once to create exactly one wage entry
+                    for {formatDayMonthYear(workStatus.dateKey)} · {workStatus.propertyName}.
+                  </p>
+                )}
+
+                {workStatus.existingEntry ? (
+                  <div className="rounded-2xl border border-cyan/45 bg-cyan/10 p-4">
+                    <p className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+                      <CheckCircle2 size={16} className="text-cyan-bright" />
+                      Wage already confirmed
+                    </p>
+                    <p className="mt-1 text-sm text-text-secondary">
+                      {workStatus.existingEntry.workerName} ·{' '}
+                      {workStatus.existingEntry.wageCategoryName} ·{' '}
+                      {formatINR(workStatus.existingEntry.amountPaise)}
+                    </p>
+                    <p className="mt-1 text-xs text-text-muted">
+                      {workStatus.existingEntry.settlementStatus === 'SETTLED'
+                        ? 'This wage has been settled.'
+                        : 'This wage is awaiting settlement by the admin.'}
+                    </p>
+                  </div>
+                ) : (
+                  <form onSubmit={handleConfirmWork} className="flex flex-col gap-3">
+                    <Field label="Worker responsible">
+                      <Select
+                        value={selectedWorkerId}
+                        onChange={(event) => setSelectedWorkerId(event.target.value)}
+                        disabled={workers.length === 0}
+                      >
+                        <option value="">Choose a worker…</option>
+                        {workers
+                          .filter((worker) => worker.isActive)
+                          .map((worker) => (
+                            <option key={worker.id} value={worker.id}>
+                              {worker.name}
+                            </option>
+                          ))}
+                      </Select>
+                    </Field>
+                    {workers.length === 0 ? (
+                      <p className="text-xs text-magenta-bright">
+                        No active workers are configured. Ask the admin to add one.
+                      </p>
+                    ) : null}
+
+                    <Field
+                      label="Wage category"
+                      hint={
+                        selectedCategoryId
+                          ? `One amount for this scope: ${formatINR(
+                              workStatus.wageCategories.find(
+                                (category) => category.id === selectedCategoryId
+                              )?.amountPaise ?? 0
+                            )}`
+                          : 'Choose the applicable wage category.'
+                      }
+                    >
+                      <Select
+                        value={selectedCategoryId}
+                        onChange={(event) => setSelectedCategoryId(event.target.value)}
+                        disabled={workStatus.wageCategories.length === 0}
+                      >
+                        <option value="">Choose a category…</option>
+                        {workStatus.wageCategories.map((category) => (
+                          <option key={category.id} value={category.id}>
+                            {category.name} — {formatINR(category.amountPaise)}
+                            {category.isDefault ? ' (default)' : ''}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                    {workStatus.wageCategories.length === 0 ? (
+                      <p className="text-xs text-magenta-bright">
+                        No active wage categories are configured. Ask the admin to add one.
+                      </p>
+                    ) : null}
+
+                    <Button
+                      type="submit"
+                      size="sm"
+                      className="w-full justify-center py-3"
+                      disabled={
+                        confirmingWork || !selectedWorkerId || !selectedCategoryId
+                      }
+                    >
+                      {confirmingWork ? (
+                        <Loader2 size={16} className="animate-spin" />
+                      ) : (
+                        <CheckCircle2 size={16} />
+                      )}
+                      {workStatus.canComplete
+                        ? 'Confirm completed work'
+                        : 'Save worker & check completion'}
+                    </Button>
+                    <p className="text-xs text-text-muted">
+                      If tasks are still pending, the worker is saved for the admin dashboard but
+                      no wage entry is created.
+                    </p>
+                  </form>
+                )}
+
+                {workNotice ? (
+                  <p role="status" className="text-sm text-text-secondary">
+                    {workNotice}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+          </motion.section>
+        ) : null}
+
+        {/* 5 — report to admin, filed under the same day + home. */}
         <section className="glass rounded-3xl p-5 shadow-card">
           <h2 className="flex items-center gap-2 font-display text-lg font-semibold text-text-primary">
             <MessageCircle size={18} className="text-cyan-bright" />

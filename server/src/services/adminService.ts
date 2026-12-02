@@ -997,15 +997,21 @@ export async function deleteProperty(client: PrismaClient, id: string): Promise<
   const property = await client.property.findUnique({ where: { id }, select: { id: true } })
   if (!property) throw new NotFoundError('Property not found.')
 
-  const [bookingCount, airbnbCount, blockedCount, imageCount] = await Promise.all([
+  const [bookingCount, airbnbCount, blockedCount, imageCount, wageCount] = await Promise.all([
     client.booking.count({ where: { propertyId: id } }),
     client.airbnbReservation.count({ where: { propertyId: id } }),
     client.blockedDate.count({ where: { propertyId: id, airbnbReservationId: null } }),
     client.propertyImage.count({ where: { propertyId: id } }),
+    client.workWageEntry.count({ where: { propertyId: id } }),
   ])
   if (bookingCount > 0 || airbnbCount > 0 || blockedCount > 0 || imageCount > 0) {
     throw new ConflictError(
       'This property still has bookings, Airbnb reservations, blocked dates, or photos.'
+    )
+  }
+  if (wageCount > 0) {
+    throw new ConflictError(
+      'This property has historical worker wage entries. Wage history is never deleted, so the property cannot be removed.'
     )
   }
 

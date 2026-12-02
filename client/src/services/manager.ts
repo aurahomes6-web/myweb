@@ -5,6 +5,10 @@ import type {
   ManagerProperty,
   ManagerReportPrepared,
   ManagerSession,
+  ManagerWageEntry,
+  ManagerWorkConfirmResult,
+  ManagerWorker,
+  ManagerWorkStatus,
 } from '@/types/manager'
 
 /**
@@ -134,3 +138,38 @@ export async function prepareManagerReport(
   })
   return body.prepared
 }
+
+// ── work completion + wages ─────────────────────────────────────────────────
+//
+// The manager assigns a worker and confirms ONE completed work scope. The server
+// checks every required checklist task; if any are pending it returns them and
+// creates no wage entry. The browser never sends a wage amount.
+
+export async function fetchManagerWorkers(): Promise<ManagerWorker[]> {
+  const body = await request<{ workers: ManagerWorker[] }>('/workers')
+  return body.workers
+}
+
+export async function fetchManagerWorkStatus(
+  scopeKey: string,
+  dateKey: string
+): Promise<ManagerWorkStatus> {
+  const params = new URLSearchParams({ scope: scopeKey, date: dateKey })
+  const body = await request<{ status: ManagerWorkStatus }>(`/work?${params.toString()}`)
+  return body.status
+}
+
+export async function completeManagerWork(input: {
+  scope: string
+  date: string
+  workerId: string
+  wageCategoryId: string
+}): Promise<ManagerWorkConfirmResult> {
+  const body = await request<{ result: ManagerWorkConfirmResult }>('/work/complete', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+  return body.result
+}
+
+export type { ManagerWageEntry }

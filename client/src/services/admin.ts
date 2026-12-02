@@ -32,6 +32,19 @@ import type {
   AdminPropertyPayload,
   AdminPropertySpace,
   AdminPropertySpacePayload,
+  AdminSettlementInput,
+  AdminWageCategory,
+  AdminWageCategoryInput,
+  AdminWageCategoryUpdate,
+  AdminWageEntry,
+  AdminWageLedger,
+  AdminWageScopeSetting,
+  AdminWageSettings,
+  AdminWageSettlement,
+  AdminWorker,
+  AdminWorkerInput,
+  AdminWorkerUpdate,
+  AdminIncompleteWork,
   BookingUpdatePayload,
 } from '@/types/admin'
 
@@ -747,3 +760,117 @@ export async function downloadBookingReport(range: BookingReportRange): Promise<
     blob,
   }
 }
+
+// ── worker wages + payroll settlement ───────────────────────────────────────
+//
+// Wage CATEGORIES carry the amount (integer paise). A completed scope snapshots
+// the category label + amount server-side, so none of these calls ever send a
+// wage amount for a work entry. A settlement total is likewise recomputed from
+// the selected entry ids by the server.
+
+export async function fetchAdminWorkers(): Promise<AdminWorker[]> {
+  const body = await request<{ workers: AdminWorker[] }>('/workers')
+  return body.workers
+}
+
+export async function createAdminWorker(payload: AdminWorkerInput): Promise<AdminWorker> {
+  const body = await request<{ worker: AdminWorker }>('/workers', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return body.worker
+}
+
+export async function updateAdminWorker(id: string, payload: AdminWorkerUpdate): Promise<AdminWorker> {
+  const body = await request<{ worker: AdminWorker }>(`/workers/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+  return body.worker
+}
+
+export async function fetchAdminWageCategories(): Promise<AdminWageCategory[]> {
+  const body = await request<{ categories: AdminWageCategory[] }>('/wage-categories')
+  return body.categories
+}
+
+export async function createAdminWageCategory(payload: AdminWageCategoryInput): Promise<AdminWageCategory> {
+  const body = await request<{ category: AdminWageCategory }>('/wage-categories', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return body.category
+}
+
+export async function updateAdminWageCategory(
+  id: string,
+  payload: AdminWageCategoryUpdate
+): Promise<AdminWageCategory> {
+  const body = await request<{ category: AdminWageCategory }>(
+    `/wage-categories/${encodeURIComponent(id)}`,
+    { method: 'PATCH', body: JSON.stringify(payload) }
+  )
+  return body.category
+}
+
+export async function deleteAdminWageCategory(id: string): Promise<{ deleted: true }> {
+  return request<{ deleted: true }>(`/wage-categories/${encodeURIComponent(id)}`, { method: 'DELETE' })
+}
+
+export async function fetchAdminWageSettings(): Promise<AdminWageSettings> {
+  const body = await request<{ settings: AdminWageSettings }>('/wage-settings')
+  return body.settings
+}
+
+export async function setAdminScopeWage(
+  scopeKey: string,
+  wageCategoryId: string
+): Promise<AdminWageScopeSetting> {
+  const body = await request<{ scope: AdminWageScopeSetting }>(
+    `/wage-settings/${encodeURIComponent(scopeKey)}`,
+    { method: 'PUT', body: JSON.stringify({ wageCategoryId }) }
+  )
+  return body.scope
+}
+
+export async function fetchAdminIncompleteWork(propertyId?: string): Promise<AdminIncompleteWork[]> {
+  const params = new URLSearchParams()
+  if (propertyId) params.set('propertyId', propertyId)
+  const suffix = params.toString() ? `?${params.toString()}` : ''
+  const body = await request<{ incomplete: AdminIncompleteWork[] }>(`/work/incomplete${suffix}`)
+  return body.incomplete
+}
+
+export interface AdminWageLedgerQuery {
+  month?: string
+  week?: string
+  from?: string
+  to?: string
+  workerId?: string
+  propertyId?: string
+}
+
+export async function fetchAdminWageLedger(query: AdminWageLedgerQuery = {}): Promise<AdminWageLedger> {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(query)) {
+    if (typeof value === 'string' && value !== '') params.set(key, value)
+  }
+  const suffix = params.toString() ? `?${params.toString()}` : ''
+  const body = await request<{ ledger: AdminWageLedger }>(`/wages${suffix}`)
+  return body.ledger
+}
+
+export async function fetchAdminWageSettlements(): Promise<AdminWageSettlement[]> {
+  const body = await request<{ settlements: AdminWageSettlement[] }>('/wage-settlements')
+  return body.settlements
+}
+
+export async function createAdminWageSettlement(payload: AdminSettlementInput): Promise<AdminWageSettlement> {
+  const body = await request<{ settlement: AdminWageSettlement }>('/wage-settlements', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return body.settlement
+}
+
+export type { AdminWageEntry }

@@ -498,7 +498,7 @@ async function getReport(search: string) {
 }
 
 test('GET /api/admin/details answers 200 with a valid report for mixed data', async () => {
-  const report = await getReport('range=thisMonth')
+  const report = await getReport('range=custom&dateFrom=2026-09-01&dateTo=2026-09-30')
 
   assert.equal(report.total, 2)
   assert.equal(report.page, 1)
@@ -511,7 +511,7 @@ test('GET /api/admin/details answers 200 with a valid report for mixed data', as
     report.properties.map((property) => property.id),
     ['p1', 'p2', 'p3']
   )
-  assert.equal(report.appliedQuery.preset, 'thisMonth')
+  assert.equal(report.appliedQuery.preset, 'custom')
   for (const key of [...REPORT_KEYS, 'appliedQuery']) {
     assert.ok(key in report, `HTTP report must expose "${key}"`)
   }
@@ -529,23 +529,26 @@ test('GET /api/admin/details answers 200 with an empty-but-valid report', async 
 })
 
 test('GET /api/admin/details applies filters and echoes them back', async () => {
-  const normalOnly = await getReport('source=NORMAL')
+  const range = 'range=custom&dateFrom=2026-09-01&dateTo=2026-09-30'
+  const normalOnly = await getReport(`source=NORMAL&${range}`)
   assert.ok(normalOnly.records.every((record) => record.source === 'NORMAL'))
   assert.equal(normalOnly.appliedQuery.source, 'NORMAL')
 
-  const airbnbOnly = await getReport('source=AIRBNB')
+  const airbnbOnly = await getReport(`source=AIRBNB&${range}`)
   assert.ok(airbnbOnly.records.every((record) => record.source === 'AIRBNB'))
 
-  const byProperty = await getReport('propertyId=p2')
+  const byProperty = await getReport(`propertyId=p2&${range}`)
   assert.ok(byProperty.records.every((record) => record.propertyId === 'p2'))
 
-  const searched = await getReport('search=anita')
+  const searched = await getReport(`search=anita&${range}`)
   assert.equal(searched.total, 1)
   assert.equal(searched.records[0].reference, 'AH-0001')
 })
 
 test('GET /api/admin/details paginates without losing the summary', async () => {
-  const paged = await getReport('pageSize=25&page=2')
+  const paged = await getReport(
+    'pageSize=25&page=2&range=custom&dateFrom=2026-09-01&dateTo=2026-09-30'
+  )
   // Only two records exist, so page 2 is out of range: an empty slice, not an
   // error, and the summary still covers the whole filtered set.
   assert.equal(paged.page, 1)

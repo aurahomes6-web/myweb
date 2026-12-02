@@ -85,6 +85,21 @@ import {
   reorderManagerChecklistHandler,
   updateManagerChecklistItemHandler,
 } from '../controllers/adminManagerController.js'
+import {
+  createSettlementHandler,
+  createWageCategoryHandler,
+  createWorkerHandler,
+  deleteWageCategoryHandler,
+  getWageSettingsHandler,
+  listIncompleteWorkHandler,
+  listSettlementsHandler,
+  listWageCategoriesHandler,
+  listWageEntriesHandler,
+  listWorkersHandler,
+  setScopeWageCategoryHandler,
+  updateWageCategoryHandler,
+  updateWorkerHandler,
+} from '../controllers/adminWageController.js'
 
 const config = adminConfig(process.env)
 const auth = requireConfiguredAdmin(config)
@@ -184,6 +199,28 @@ router.delete(
   auth,
   deleteManagerChecklistItemHandler
 )
+
+// Admin → Worker wages: workers, wage categories, per-scope default wage
+// configuration, incomplete-work dashboard, the wage ledger and full payroll
+// settlement. Wage amounts and settlement totals are always recomputed on the
+// server; the client never supplies a trusted amount.
+router.get('/workers', auth, listWorkersHandler)
+router.post('/workers', requireCsrfHeader, auth, createWorkerHandler)
+router.patch('/workers/:id', requireCsrfHeader, auth, updateWorkerHandler)
+
+router.get('/wage-categories', auth, listWageCategoriesHandler)
+router.post('/wage-categories', requireCsrfHeader, auth, createWageCategoryHandler)
+router.patch('/wage-categories/:id', requireCsrfHeader, auth, updateWageCategoryHandler)
+router.delete('/wage-categories/:id', requireCsrfHeader, auth, deleteWageCategoryHandler)
+
+router.get('/wage-settings', auth, getWageSettingsHandler)
+router.put('/wage-settings/:scopeKey', requireCsrfHeader, auth, setScopeWageCategoryHandler)
+
+router.get('/work/incomplete', auth, listIncompleteWorkHandler)
+
+router.get('/wages', auth, listWageEntriesHandler)
+router.get('/wage-settlements', auth, listSettlementsHandler)
+router.post('/wage-settlements', requireCsrfHeader, auth, createSettlementHandler)
 
 // Global contact configuration (single-row singleton shown in the public footer).
 router.get('/contact', auth, getContactSettingsHandler)
