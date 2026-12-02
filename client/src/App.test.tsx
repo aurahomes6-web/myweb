@@ -17,7 +17,6 @@ vi.mock('@/components/layout/Footer', () => ({
 vi.mock('@/pages/AdminPage', () => ({ default: () => <div data-testid="admin-page" /> }))
 vi.mock('@/pages/ManagerPage', () => ({ default: () => <div data-testid="manager-page" /> }))
 vi.mock('@/pages/HomePage', () => ({ default: () => <div data-testid="home-page" /> }))
-vi.mock('@/pages/ReviewsPage', () => ({ default: () => <div data-testid="reviews-page" /> }))
 vi.mock('@/pages/NotFoundPage', () => ({ default: () => <div data-testid="not-found" /> }))
 
 afterEach(() => {
@@ -58,12 +57,12 @@ describe('App routing', () => {
     expect(screen.getByTestId('public-footer')).toBeTruthy()
   })
 
-  it('serves /reviews inside the public shell', async () => {
+  it('no longer serves a dedicated /reviews page (reviews live on the homepage)', async () => {
     window.history.pushState({}, '', '/reviews')
     const { default: App } = await import('@/App')
     render(<App />)
 
-    expect(await screen.findByTestId('reviews-page')).toBeTruthy()
+    expect(await screen.findByTestId('not-found')).toBeTruthy()
     expect(screen.getByTestId('public-navbar')).toBeTruthy()
     expect(screen.getByTestId('public-footer')).toBeTruthy()
   })

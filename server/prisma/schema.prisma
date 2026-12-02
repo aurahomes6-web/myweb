@@ -508,6 +508,29 @@ model MarqueeNotification {
   @@index([isActive, sort])
 }
 
+/// A customer-submitted review displayed on the public homepage. Customers may
+/// only supply a name, a 1–5 rating and review text. Admin replies live in
+/// dedicated columns (never in the customer fields) so a public submission can
+/// never write an admin reply or any other protected value. Deleting a review
+/// removes its rating from the public count/average; there is no soft delete.
+model Review {
+  id                  String   @id @default(cuid())
+  /// Trimmed display name supplied by the customer (1–80 characters).
+  customerName        String
+  /// Whole stars, 1–5. Enforced here and by a database CHECK constraint.
+  rating              Int
+  /// Trimmed review body (1–2000 characters).
+  reviewText          String
+  /// Optional public reply written by an admin (1–1200 characters when set).
+  adminReply          String?
+  /// Set together with `adminReply` so a reply can never look stale/undated.
+  adminReplyUpdatedAt DateTime?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@index([createdAt])
+}
+
 /// Global check-in/checkout configuration. A single singleton row
 /// (`id` = "single"). Times are 24-hour `HH:mm` wall-clock values in
 /// Asia/Kolkata (the homes' local time); no timezone conversion is applied.

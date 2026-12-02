@@ -66,6 +66,11 @@ import {
   adminUpdateMarqueeNotificationHandler,
 } from '../controllers/marqueeNotificationController.js'
 import {
+  adminDeleteReviewHandler,
+  adminListReviewsHandler,
+  adminReplyReviewHandler,
+} from '../controllers/reviewController.js'
+import {
   adminCreateCheckInCheckoutOptionHandler,
   adminDeleteCheckInCheckoutOptionHandler,
   adminGetCheckInCheckoutSettingsHandler,
@@ -285,6 +290,13 @@ router.delete(
   auth,
   adminDeleteCheckInCheckoutOptionHandler
 )
+
+// Customer reviews. Reads need a valid admin session; replies and deletes also
+// require the CSRF header. A public submission can never reach these routes.
+router.get('/reviews', auth, adminListReviewsHandler)
+router.post('/reviews/:id/reply', requireCsrfHeader, auth, adminReplyReviewHandler)
+router.patch('/reviews/:id/reply', requireCsrfHeader, auth, adminReplyReviewHandler)
+router.delete('/reviews/:id', requireCsrfHeader, auth, adminDeleteReviewHandler)
 
 router.get('/marquee-notifications', auth, adminListMarqueeNotificationsHandler)
 router.post(

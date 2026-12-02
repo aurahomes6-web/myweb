@@ -4,17 +4,19 @@ import { MemoryRouter } from 'react-router-dom'
 import Navbar from '@/components/layout/Navbar'
 
 describe('Navbar', () => {
-  it('places Reviews between Track Booking and About', () => {
+  it('keeps the public links in order without a separate Reviews page', () => {
     const html = renderToStaticMarkup(
       <MemoryRouter>
         <Navbar />
       </MemoryRouter>
     )
 
-    const labels = ['Home', 'Properties', 'Availability', 'Track Booking', 'Reviews', 'About']
+    const labels = ['Home', 'Properties', 'Availability', 'Track Booking', 'About']
     const positions = labels.map((label) => html.indexOf(`>${label}</a>`))
 
     expect(positions.every((position) => position >= 0)).toBe(true)
     expect(positions).toEqual([...positions].sort((a, b) => a - b))
+    expect(html).not.toContain('>Reviews</a>')
+    expect(html).not.toContain('href="/reviews"')
   })
 })

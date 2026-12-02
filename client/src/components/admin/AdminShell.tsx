@@ -17,6 +17,7 @@ import { DetailsTab } from '@/components/admin/DetailsTab'
 import { ManagerTab } from '@/components/admin/ManagerTab'
 import { WorkerWagesTab } from '@/components/admin/WorkerWagesTab'
 import { WageSettlementTab } from '@/components/admin/WageSettlementTab'
+import { ReviewsTab } from '@/components/admin/ReviewsTab'
 import { PaymentsTab } from '@/components/admin/PaymentsTab'
 import { PaymentSettingsTab } from '@/components/admin/PaymentSettingsTab'
 import { adminLogout } from '@/services/admin'
@@ -48,6 +49,7 @@ const tabs = [
   { to: '/admin/manager', label: 'Manager', end: false },
   { to: '/admin/worker-wages', label: 'Worker Wages', end: false },
   { to: '/admin/wage-settlement', label: 'Wage Settlement', end: false },
+  { to: '/admin/reviews', label: 'Reviews', end: false },
 ]
 
 // Desktop keeps only the four highest-traffic sections inline; everything else
@@ -261,6 +263,7 @@ export function AdminShell({ onLoggedOut }: AdminShellProps) {
           <Route path="manager" element={<ManagerTab />} />
           <Route path="worker-wages" element={<WorkerWagesTab />} />
           <Route path="wage-settlement" element={<WageSettlementTab />} />
+          <Route path="reviews" element={<ReviewsTab />} />
           <Route path="homepage" element={<HomepageSettingsTab />} />
           <Route path="website-promotions" element={<WebsitePromotionsTab />} />
           <Route path="marquee-notifications" element={<MarqueeNotificationsTab />} />

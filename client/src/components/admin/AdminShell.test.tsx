@@ -31,6 +31,9 @@ vi.mock('@/components/admin/WorkerWagesTab', () => ({
 vi.mock('@/components/admin/WageSettlementTab', () => ({
   WageSettlementTab: () => <div>Wage settlement tab</div>,
 }))
+vi.mock('@/components/admin/ReviewsTab', () => ({
+  ReviewsTab: () => <div>Reviews tab</div>,
+}))
 
 function renderShell({ initialEntry = '/admin/coupons', onLoggedOut = vi.fn() } = {}) {
   return render(
@@ -57,6 +60,7 @@ const MORE_SECTIONS = [
   'Manager',
   'Worker Wages',
   'Wage Settlement',
+  'Reviews',
 ]
 
 function moreTrigger() {
@@ -104,6 +108,7 @@ describe('AdminShell navigation', () => {
       'Manager',
       'Worker Wages',
       'Wage Settlement',
+      'Reviews',
       'Sign out',
     ])
   })
@@ -146,6 +151,7 @@ describe('AdminShell navigation', () => {
       'Manager',
       'Worker Wages',
       'Wage Settlement',
+      'Reviews',
       'Sign out',
     ]) {
       expect(within(navigation).getByText(label)).toBeTruthy()
@@ -234,6 +240,7 @@ describe('AdminShell desktop header', () => {
       '/admin/manager',
       '/admin/worker-wages',
       '/admin/wage-settlement',
+      '/admin/reviews',
     ])
     expect(within(menu).getByRole('link', { name: 'Manager' })).toBeTruthy()
   })

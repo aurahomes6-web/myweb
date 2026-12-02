@@ -28,6 +28,7 @@ import type {
   AdminPromotionSettings,
   AdminPromotionSettingsPayload,
   AdminProperty,
+  AdminReview,
   AdminPropertyImage,
   AdminPropertyPayload,
   AdminPropertySpace,
@@ -578,6 +579,36 @@ export async function reorderAdminMarqueeNotifications(
 
 export async function deleteAdminMarqueeNotification(id: string): Promise<void> {
   await request<{ deleted: true }>(`/marquee-notifications/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  })
+}
+
+// ── customer reviews ────────────────────────────────────────────────────────
+//
+// Public submissions are listed here so an admin can reply or remove abusive
+// content. Creating a reply uses POST and editing it uses PATCH; both write the
+// same reply fields server-side. Deleting a review removes its rating from the
+// public count/average.
+
+export async function fetchAdminReviews(): Promise<AdminReview[]> {
+  const body = await request<{ reviews: AdminReview[] }>('/reviews')
+  return body.reviews
+}
+
+export async function replyAdminReview(
+  id: string,
+  reply: string,
+  editing: boolean
+): Promise<AdminReview> {
+  const body = await request<{ review: AdminReview }>(
+    `/reviews/${encodeURIComponent(id)}/reply`,
+    { method: editing ? 'PATCH' : 'POST', body: JSON.stringify({ reply }) }
+  )
+  return body.review
+}
+
+export async function deleteAdminReview(id: string): Promise<{ deleted: true }> {
+  return request<{ deleted: true }>(`/reviews/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   })
 }

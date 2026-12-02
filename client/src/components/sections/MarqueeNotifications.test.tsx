@@ -23,6 +23,10 @@ vi.mock('@/components/sections/PropertiesSection', () => ({
   default: () => <div data-testid="properties" />,
 }))
 
+vi.mock('@/components/sections/ReviewsSection', () => ({
+  default: () => <div data-testid="reviews" />,
+}))
+
 vi.mock('@/components/sections/FeatureSection', () => ({
   default: () => <div data-testid="features" />,
 }))
@@ -64,6 +68,9 @@ describe('homepage marquee notifications', () => {
     expect(sections[0].getAttribute('data-testid')).toBe('hero')
     expect(sections[1].getAttribute('aria-label')).toBe('AURA HOMES announcements')
     expect(sections[2].getAttribute('data-testid')).toBe('properties')
+    expect(sections[3].getAttribute('data-testid')).toBe('reviews')
+    expect(sections[4].getAttribute('data-testid')).toBe('features')
+    expect(sections[5].getAttribute('data-testid')).toBe('cta')
   })
 
   it('uses a scrollable track instead of continuous motion when reduced motion is requested', () => {

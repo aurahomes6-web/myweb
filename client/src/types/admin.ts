@@ -412,6 +412,21 @@ export interface AdminMarqueeNotificationPayload {
 }
 
 /**
+ * A customer-submitted review as seen by an admin. Customers can only write
+ * `customerName`, `rating` and `reviewText`; the reply fields are admin-only.
+ */
+export interface AdminReview {
+  id: string
+  customerName: string
+  rating: number
+  reviewText: string
+  adminReply: string | null
+  adminReplyUpdatedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+/**
  * Direct-UPI payment settings editable from the Payment Settings admin tab.
  * `qrCodeUrl` is the ACTIVE QR asset (a Vercel Blob URL once one is uploaded,
  * otherwise the static `/qr.jpeg` fallback); `qrSource` tells the UI which of
