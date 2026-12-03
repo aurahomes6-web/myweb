@@ -34,6 +34,12 @@ vi.mock('@/components/admin/WageSettlementTab', () => ({
 vi.mock('@/components/admin/ReviewsTab', () => ({
   ReviewsTab: () => <div>Reviews tab</div>,
 }))
+vi.mock('@/components/admin/AddOnManagementTab', () => ({
+  AddOnManagementTab: () => <div>Add-on management tab</div>,
+}))
+vi.mock('@/components/admin/AddOnOrdersTab', () => ({
+  AddOnOrdersTab: () => <div>Add-on orders tab</div>,
+}))
 
 function renderShell({ initialEntry = '/admin/coupons', onLoggedOut = vi.fn() } = {}) {
   return render(
@@ -45,8 +51,10 @@ function renderShell({ initialEntry = '/admin/coupons', onLoggedOut = vi.fn() } 
   )
 }
 
-const PRIMARY_SECTIONS = ['Bookings', 'Payments', 'Payment Settings', 'Airbnb']
+const PRIMARY_SECTIONS = ['Bookings', 'Payments', 'Payment Settings', 'Add-on Management']
 const MORE_SECTIONS = [
+  'Add-on Orders',
+  'Airbnb',
   'Properties',
   'Homepage',
   'Website Promotions',
@@ -94,6 +102,8 @@ describe('AdminShell navigation', () => {
       'Bookings',
       'Payments',
       'Payment Settings',
+      'Add-on Management',
+      'Add-on Orders',
       'Airbnb',
       'Properties',
       'Homepage',
@@ -137,6 +147,8 @@ describe('AdminShell navigation', () => {
       'Bookings',
       'Payments',
       'Payment Settings',
+      'Add-on Management',
+      'Add-on Orders',
       'Airbnb',
       'Properties',
       'Homepage',
@@ -226,6 +238,8 @@ describe('AdminShell desktop header', () => {
       '/admin',
       '/admin/payments',
       '/admin/payment-settings',
+      '/admin/add-ons',
+      '/admin/add-on-orders',
       '/admin/airbnb',
       '/admin/properties',
       '/admin/homepage',
@@ -297,13 +311,13 @@ describe('AdminShell desktop header', () => {
 
     const menu = await screen.findByRole('navigation', { name: 'More admin sections' })
     await waitFor(() =>
-      expect(document.activeElement === within(menu).getByRole('link', { name: 'Properties' })).toBe(true)
+      expect(document.activeElement === within(menu).getByRole('link', { name: 'Add-on Orders' })).toBe(true)
     )
 
     fireEvent.keyDown(document, { key: 'ArrowDown' })
-    expect(document.activeElement === within(menu).getByRole('link', { name: 'Homepage' })).toBe(true)
+    expect(document.activeElement === within(menu).getByRole('link', { name: 'Airbnb' })).toBe(true)
     fireEvent.keyDown(document, { key: 'ArrowUp' })
-    expect(document.activeElement === within(menu).getByRole('link', { name: 'Properties' })).toBe(true)
+    expect(document.activeElement === within(menu).getByRole('link', { name: 'Add-on Orders' })).toBe(true)
   })
 
   it('closes on Escape and hands focus back to the trigger', async () => {

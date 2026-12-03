@@ -437,7 +437,7 @@ function serializeRequest(row: RequestRow, code: string): CheckInCheckoutRequest
   }
 }
 
-async function resolveOption(
+export async function resolveOption(
   client: PrismaClient,
   id: string,
   type: CheckInCheckoutOptionType,

@@ -10,6 +10,7 @@ const navLinks = [
   { label: 'Properties', to: '/properties' },
   { label: 'Availability', to: '/book' },
   { label: 'Track Booking', to: '/track' },
+  { label: 'Add-ons', to: '/add-ons' },
   { label: 'About', to: '/#about' },
 ]
 

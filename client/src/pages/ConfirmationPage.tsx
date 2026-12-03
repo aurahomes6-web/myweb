@@ -19,7 +19,6 @@ import { cn } from '@/lib/cn'
 import { formatShortDate, nightsBetween } from '@/lib/date'
 import { buildWhatsAppMessage, buildWhatsAppUrl, GENDER_LABEL } from '@/lib/whatsapp'
 import { fetchBooking } from '@/services/bookings'
-import { CheckInCheckoutRequest } from '@/components/booking/CheckInCheckoutRequest'
 import { PromotionBannerForPage } from '@/components/promotion/PromotionBanner'
 import { useReducedMotion } from '@/hooks/useReducedMotion'
 import type { BookingResponse } from '@/types'
@@ -458,7 +457,26 @@ export default function ConfirmationPage() {
             whatsAppOpened={(location.state as { whatsAppOpened?: boolean } | null)?.whatsAppOpened === true}
           />
 
-          <CheckInCheckoutRequest booking={booking} />
+          <div className="card-surface flex flex-col gap-4 rounded-panel p-6 sm:flex-row sm:items-center sm:justify-between sm:p-7">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-purple-bright">
+                Add-ons
+              </p>
+              <h2 className="mt-1 font-display text-base font-semibold text-text-primary">
+                Make your stay yours
+              </h2>
+              <p className="mt-1 max-w-lg text-sm leading-relaxed text-text-muted">
+                Request early check-in, late checkout and extras for this booking.
+                Requests are subject to availability and admin confirmation.
+              </p>
+            </div>
+            <Link
+              to={`/add-ons?booking=${encodeURIComponent(booking.code)}`}
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full border border-cyan/40 bg-cyan/10 px-5 py-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-cyan-bright transition-colors hover:border-cyan/70 hover:bg-cyan/15"
+            >
+              View add-ons <ArrowRight size={14} />
+            </Link>
+          </div>
 
           {booking.status === 'CANCELLED' && booking.rejectionMessage && (
             <div

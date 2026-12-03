@@ -1,5 +1,10 @@
 import { API_BASE_URL } from '@/config/api'
 import type {
+  AdminAddOn,
+  AdminAddOnCreatePayload,
+  AdminAddOnOrder,
+  AdminAddOnServiceStatus,
+  AdminAddOnUpdatePayload,
   AdminAirbnb,
   AdminAirbnbPayload,
   AdminApiErrorShape,
@@ -905,3 +910,141 @@ export async function createAdminWageSettlement(payload: AdminSettlementInput): 
 }
 
 export type { AdminWageEntry }
+
+// ── dynamic Add-ons ─────────────────────────────────────────────────────────
+//
+// Catalogue CRUD + reorder, image upload, and the Add-on Orders fulfilment
+// surface. Payment verification, service status and custom quotations are
+// independent state machines; these calls never modify the original booking.
+
+export async function fetchAdminAddOns(): Promise<AdminAddOn[]> {
+  const body = await request<{ addOns: AdminAddOn[] }>('/add-ons')
+  return body.addOns
+}
+
+export async function createAdminAddOn(payload: AdminAddOnCreatePayload): Promise<AdminAddOn> {
+  const body = await request<{ addOn: AdminAddOn }>('/add-ons', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return body.addOn
+}
+
+export async function updateAdminAddOn(
+  id: string,
+  payload: AdminAddOnUpdatePayload
+): Promise<AdminAddOn> {
+  const body = await request<{ addOn: AdminAddOn }>(`/add-ons/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+  return body.addOn
+}
+
+export async function deleteAdminAddOn(
+  id: string
+): Promise<{ deleted: true; archived: boolean }> {
+  return request<{ deleted: true; archived: boolean }>(`/add-ons/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  })
+}
+
+export async function reorderAdminAddOns(ids: string[]): Promise<AdminAddOn[]> {
+  const body = await request<{ addOns: AdminAddOn[] }>('/add-ons/reorder', {
+    method: 'PUT',
+    body: JSON.stringify({ ids }),
+  })
+  return body.addOns
+}
+
+export async function uploadAdminAddOnImage(id: string, file: File): Promise<AdminAddOn> {
+  const form = new FormData()
+  form.append('image', file)
+
+  const response = await fetch(`${ADMIN_ENDPOINT}/add-ons/${encodeURIComponent(id)}/image`, {
+    method: 'POST',
+    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+    credentials: 'include',
+    body: form,
+  })
+  const json: unknown = await response.json().catch(() => null)
+  if (!response.ok) {
+    throw parseAdminError(json, 'The add-on image could not be uploaded. Please try again.')
+  }
+  return (json as { addOn: AdminAddOn }).addOn
+}
+
+export async function resetAdminAddOnImage(id: string): Promise<AdminAddOn> {
+  const body = await request<{ addOn: AdminAddOn }>(
+    `/add-ons/${encodeURIComponent(id)}/image`,
+    { method: 'DELETE' }
+  )
+  return body.addOn
+}
+
+export async function fetchAdminAddOnOrders(): Promise<AdminAddOnOrder[]> {
+  const body = await request<{ orders: AdminAddOnOrder[] }>('/add-on-orders')
+  return body.orders
+}
+
+export async function acceptAdminAddOnPayment(id: string): Promise<AdminAddOnOrder> {
+  const body = await request<{ order: AdminAddOnOrder }>(
+    `/add-on-orders/${encodeURIComponent(id)}/payment/accept`,
+    { method: 'POST' }
+  )
+  return body.order
+}
+
+export async function rejectAdminAddOnPayment(
+  id: string,
+  rejectionMessage?: string | null
+): Promise<AdminAddOnOrder> {
+  const body = await request<{ order: AdminAddOnOrder }>(
+    `/add-on-orders/${encodeURIComponent(id)}/payment/reject`,
+    { method: 'POST', body: JSON.stringify({ rejectionMessage }) }
+  )
+  return body.order
+}
+
+export async function updateAdminAddOnService(
+  id: string,
+  status: AdminAddOnServiceStatus,
+  note?: string | null
+): Promise<AdminAddOnOrder> {
+  const body = await request<{ order: AdminAddOnOrder }>(
+    `/add-on-orders/${encodeURIComponent(id)}/service`,
+    { method: 'PATCH', body: JSON.stringify({ status, note }) }
+  )
+  return body.order
+}
+
+export async function quoteAdminAddOnOrder(
+  id: string,
+  amountPaise: number,
+  message?: string | null
+): Promise<AdminAddOnOrder> {
+  const body = await request<{ order: AdminAddOnOrder }>(
+    `/add-on-orders/${encodeURIComponent(id)}/quote`,
+    { method: 'POST', body: JSON.stringify({ amountPaise, message }) }
+  )
+  return body.order
+}
+
+export async function acceptAdminAddOnQuotePayment(id: string): Promise<AdminAddOnOrder> {
+  const body = await request<{ order: AdminAddOnOrder }>(
+    `/add-on-orders/${encodeURIComponent(id)}/quote-payment/accept`,
+    { method: 'POST' }
+  )
+  return body.order
+}
+
+export async function rejectAdminAddOnQuotePayment(
+  id: string,
+  rejectionMessage?: string | null
+): Promise<AdminAddOnOrder> {
+  const body = await request<{ order: AdminAddOnOrder }>(
+    `/add-on-orders/${encodeURIComponent(id)}/quote-payment/reject`,
+    { method: 'POST', body: JSON.stringify({ rejectionMessage }) }
+  )
+  return body.order
+}

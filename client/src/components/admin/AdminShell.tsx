@@ -20,6 +20,8 @@ import { WageSettlementTab } from '@/components/admin/WageSettlementTab'
 import { ReviewsTab } from '@/components/admin/ReviewsTab'
 import { PaymentsTab } from '@/components/admin/PaymentsTab'
 import { PaymentSettingsTab } from '@/components/admin/PaymentSettingsTab'
+import { AddOnManagementTab } from '@/components/admin/AddOnManagementTab'
+import { AddOnOrdersTab } from '@/components/admin/AddOnOrdersTab'
 import { adminLogout } from '@/services/admin'
 import { AdminMoreMenu } from '@/components/admin/AdminMoreMenu'
 import { cn } from '@/lib/cn'
@@ -35,6 +37,8 @@ const tabs = [
   { to: '/admin', label: 'Bookings', end: true },
   { to: '/admin/payments', label: 'Payments', end: false },
   { to: '/admin/payment-settings', label: 'Payment Settings', end: false },
+  { to: '/admin/add-ons', label: 'Add-on Management', end: false },
+  { to: '/admin/add-on-orders', label: 'Add-on Orders', end: false },
   { to: '/admin/airbnb', label: 'Airbnb', end: false },
   { to: '/admin/properties', label: 'Properties', end: false },
   { to: '/admin/homepage', label: 'Homepage', end: false },
@@ -255,6 +259,8 @@ export function AdminShell({ onLoggedOut }: AdminShellProps) {
           <Route path="bookings" element={<BookingsTab />} />
           <Route path="payments" element={<PaymentsTab />} />
           <Route path="payment-settings" element={<PaymentSettingsTab />} />
+          <Route path="add-ons" element={<AddOnManagementTab />} />
+          <Route path="add-on-orders" element={<AddOnOrdersTab />} />
           <Route path="airbnb" element={<AirbnbTab />} />
           <Route path="properties" element={<PropertiesTab />} />
           <Route path="block-dates" element={<BlockDatesTab />} />

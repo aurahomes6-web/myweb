@@ -237,6 +237,145 @@ export interface CheckInCheckoutRequestResult {
   recipient: string | null
 }
 
+// ── Add-ons (dynamic catalogue + post-booking requests) ─────────────────────
+
+export type AddOnPaymentStatusValue = 'PENDING' | 'ACCEPTED' | 'REJECTED'
+export type AddOnServiceStatusValue =
+  | 'PENDING_REVIEW'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'IN_PROGRESS'
+  | 'COMPLETED'
+export type AddOnQuoteStatusValue =
+  | 'NOT_REQUESTED'
+  | 'REQUESTED'
+  | 'QUOTED'
+  | 'ACCEPTED'
+  | 'REJECTED'
+export type AddOnItemKindValue = 'CATALOGUE' | 'EARLY_CHECK_IN' | 'LATE_CHECKOUT'
+
+/** One active catalogue row from GET /api/add-ons (server-authoritative price). */
+export interface AddOnInfo {
+  id: string
+  name: string
+  description: string
+  category: string | null
+  /** Integer paise. */
+  pricePaise: number
+  imageUrl: string | null
+  maxQuantity: number | null
+}
+
+export interface AddOnExistingOrderSummary {
+  reference: string
+  paymentStatus: AddOnPaymentStatusValue
+  serviceStatus: AddOnServiceStatusValue
+  quoteStatus: AddOnQuoteStatusValue
+  quoteAmountPaise: number
+  quoteMessage: string | null
+  quotePaymentStatus: AddOnPaymentStatusValue | null
+  itemsTotalPaise: number
+  totalPaise: number
+  requiresQuotation: boolean
+  createdAt: string
+}
+
+/** Safe booking summary returned only after Booking ID + primary phone verify. */
+export interface AddOnBookingSummary {
+  code: string
+  propertyName: string
+  checkIn: string
+  checkOut: string
+  nights: number
+  guestCount: number
+  primaryPhoneMasked: string
+  eligible: boolean
+  eligibilityMessage: string | null
+  hasCheckInRequest: boolean
+  hasExistingOrder: boolean
+  existingOrder: AddOnExistingOrderSummary | null
+}
+
+export interface AddOnOrderItemInfo {
+  id: string
+  kind: AddOnItemKindValue
+  addOnId: string | null
+  name: string
+  description: string | null
+  category: string | null
+  unitPricePaise: number
+  quantity: number
+  lineTotalPaise: number
+  durationMinutes: number | null
+  sourceOptionId: string | null
+}
+
+export interface AddOnOrderInfo {
+  id: string
+  reference: string
+  bookingCode: string
+  propertyName: string
+  checkIn: string
+  checkOut: string
+  guestName: string | null
+  items: AddOnOrderItemInfo[]
+  itemsTotalPaise: number
+  quoteAmountPaise: number
+  totalPaise: number
+  customRequirements: string | null
+  requiresQuotation: boolean
+  paymentStatus: AddOnPaymentStatusValue
+  paymentSubmittedAt: string | null
+  paymentAcceptedAt: string | null
+  paymentRejectedAt: string | null
+  paymentRejectionMessage: string | null
+  serviceStatus: AddOnServiceStatusValue
+  serviceNote: string | null
+  approvedAt: string | null
+  rejectedAt: string | null
+  startedAt: string | null
+  completedAt: string | null
+  quoteStatus: AddOnQuoteStatusValue
+  quoteMessage: string | null
+  quotedAt: string | null
+  quoteAcceptedAt: string | null
+  quoteRejectedAt: string | null
+  quotePaymentStatus: AddOnPaymentStatusValue | null
+  quotePaymentSubmittedAt: string | null
+  quotePaymentAcceptedAt: string | null
+  quotePaymentRejectedAt: string | null
+  quotePaymentRejectionMessage: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AddOnVerifyPayload {
+  bookingCode: string
+  primaryPhone: string
+}
+
+export interface AddOnOrderItemPayload {
+  addOnId: string
+  quantity: number
+}
+
+export interface AddOnOrderSubmitPayload extends AddOnVerifyPayload {
+  items: AddOnOrderItemPayload[]
+  earlyCheckInOptionId: string | null
+  lateCheckoutOptionId: string | null
+  customRequirements: string | null
+  utr: string | null
+}
+
+export interface AddOnSubmissionResult {
+  order: AddOnOrderInfo
+  whatsAppMessage: string
+  whatsAppUrl: string | null
+  recipient: string | null
+}
+
+export type AddOnOrderLookupResult = AddOnSubmissionResult
+
 export type CouponValidationStatus = 'idle' | 'loading' | 'applied' | 'error'
 
 export interface BookingResponse {

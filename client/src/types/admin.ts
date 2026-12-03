@@ -625,3 +625,110 @@ export interface AdminSettlementInput {
   paymentMethod: string
   referenceNote?: string | null
 }
+
+// ── dynamic Add-ons ─────────────────────────────────────────────────────────
+
+export interface AdminAddOn {
+  id: string
+  name: string
+  description: string
+  category: string | null
+  pricePaise: number
+  imageUrl: string | null
+  maxQuantity: number | null
+  isActive: boolean
+  sortOrder: number
+  deletedAt: string | null
+  usageCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AdminAddOnCreatePayload {
+  name: string
+  description: string
+  category: string | null
+  pricePaise: number
+  isActive: boolean
+  maxQuantity: number | null
+}
+
+export interface AdminAddOnUpdatePayload {
+  name?: string
+  description?: string
+  category?: string | null
+  pricePaise?: number
+  isActive?: boolean
+  maxQuantity?: number | null
+}
+
+export type AdminAddOnPaymentStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED'
+export type AdminAddOnServiceStatus =
+  | 'PENDING_REVIEW'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'IN_PROGRESS'
+  | 'COMPLETED'
+export type AdminAddOnQuoteStatus =
+  | 'NOT_REQUESTED'
+  | 'REQUESTED'
+  | 'QUOTED'
+  | 'ACCEPTED'
+  | 'REJECTED'
+export type AdminAddOnItemKind = 'CATALOGUE' | 'EARLY_CHECK_IN' | 'LATE_CHECKOUT'
+
+export interface AdminAddOnOrderItem {
+  id: string
+  kind: AdminAddOnItemKind
+  addOnId: string | null
+  name: string
+  description: string | null
+  category: string | null
+  unitPricePaise: number
+  quantity: number
+  lineTotalPaise: number
+  durationMinutes: number | null
+  sourceOptionId: string | null
+}
+
+/** Admin-only add-on order view. The UTRs are never exposed publicly. */
+export interface AdminAddOnOrder {
+  id: string
+  reference: string
+  bookingCode: string
+  propertyName: string
+  checkIn: string
+  checkOut: string
+  guestName: string | null
+  items: AdminAddOnOrderItem[]
+  itemsTotalPaise: number
+  quoteAmountPaise: number
+  totalPaise: number
+  customRequirements: string | null
+  requiresQuotation: boolean
+  paymentStatus: AdminAddOnPaymentStatus
+  utr?: string | null
+  paymentSubmittedAt: string | null
+  paymentAcceptedAt: string | null
+  paymentRejectedAt: string | null
+  paymentRejectionMessage: string | null
+  serviceStatus: AdminAddOnServiceStatus
+  serviceNote: string | null
+  approvedAt: string | null
+  rejectedAt: string | null
+  startedAt: string | null
+  completedAt: string | null
+  quoteStatus: AdminAddOnQuoteStatus
+  quoteMessage: string | null
+  quotedAt: string | null
+  quoteAcceptedAt: string | null
+  quoteRejectedAt: string | null
+  quotePaymentStatus: AdminAddOnPaymentStatus | null
+  quoteUtr?: string | null
+  quotePaymentSubmittedAt: string | null
+  quotePaymentAcceptedAt: string | null
+  quotePaymentRejectedAt: string | null
+  quotePaymentRejectionMessage: string | null
+  createdAt: string
+  updatedAt: string
+}

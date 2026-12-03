@@ -308,6 +308,7 @@ model Booking {
   coupon              Coupon?         @relation(fields: [couponId], references: [id], onDelete: SetNull)
   couponUsage         CouponUsage?
   checkInCheckoutRequest CheckInCheckoutRequest?
+  addOnOrder          AddOnOrder?
 
   @@index([propertyId, checkIn, checkOut])
   @@index([status])
@@ -584,6 +585,126 @@ model CheckInCheckoutRequest {
   @@index([createdAt])
 }
 
+// ── Add-ons ─────────────────────────────────────────────────────────────────
+//
+// Add-ons are entirely admin-managed. A customer selects active catalogue items
+// (or the existing early check-in / late checkout options) after verifying their
+// booking. Prices are always re-read from the database and snapshotted onto the
+// order, so later catalogue edits never rewrite history. Add-on payments are
+// tracked on the order and never touch the normal booking payment fields.
+
+/// A single admin-defined add-on shown in the customer catalogue.
+model AddOn {
+  id           String   @id @default(cuid())
+  name         String
+  description  String   @default("")
+  category     String?
+  /// Integer paise (₹500 → 50000).
+  pricePaise   Int
+  /// Persistent public image URL, or empty when none was uploaded.
+  imageUrl     String   @default("")
+  /// Provider storage key used to delete the uploaded object (never public).
+  imageStorageKey String?
+  isActive     Boolean  @default(true)
+  /// Optional per-order quantity cap. Null means the standard global cap.
+  maxQuantity  Int?
+  sortOrder    Int      @default(0)
+  /// Soft deletion keeps historical order-item snapshots intact.
+  deletedAt    DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  orderItems   AddOnOrderItem[]
+
+  @@index([isActive, sortOrder])
+  @@index([deletedAt])
+}
+
+/// One add-on request per booking (unique bookingId prevents duplicate sends).
+/// The booking code/property/dates/phone are snapshotted so the order and its
+/// WhatsApp message never depend on later booking edits. Item prices are
+/// snapshotted on AddOnOrderItem; the order keeps the server-recalculated total.
+model AddOnOrder {
+  id                String             @id @default(cuid())
+  /// Human-readable payment/reference id (`PAY-…`). Unique and unguessable.
+  reference         String             @unique
+  bookingId         String             @unique
+  bookingCode       String
+  primaryPhone      String
+  propertyName      String
+  checkIn           DateTime           @db.Date
+  checkOut          DateTime           @db.Date
+  guestName         String?
+  /// Sum of the snapshot item line totals, in paise.
+  itemsTotalPaise   Int                @default(0)
+  /// Admin quotation for custom requirements (excluded from itemsTotal).
+  quoteAmountPaise  Int                @default(0)
+  /// itemsTotalPaise + quoteAmountPaise once a quotation exists; otherwise items total.
+  totalPaise        Int                @default(0)
+  paymentStatus     AddOnPaymentStatus @default(PENDING)
+  utr               String?
+  paymentSubmittedAt DateTime?
+  paymentAcceptedAt DateTime?
+  paymentRejectedAt DateTime?
+  paymentRejectionMessage String?
+  serviceStatus     AddOnServiceStatus @default(PENDING_REVIEW)
+  serviceNote       String?
+  approvedAt        DateTime?
+  rejectedAt        DateTime?
+  startedAt         DateTime?
+  completedAt       DateTime?
+  /// “Other Requirements” text. Never included in the payable total.
+  customRequirements String?
+  requiresQuotation Boolean            @default(false)
+  quoteStatus       AddOnQuoteStatus   @default(NOT_REQUESTED)
+  quoteMessage      String?
+  quotedAt          DateTime?
+  quoteAcceptedAt   DateTime?
+  quoteRejectedAt   DateTime?
+  /// Quote payment is tracked separately from the priced-add-on payment.
+  quoteUtr          String?
+  quotePaymentStatus AddOnPaymentStatus?
+  quotePaymentSubmittedAt DateTime?
+  quotePaymentAcceptedAt DateTime?
+  quotePaymentRejectedAt DateTime?
+  quotePaymentRejectionMessage String?
+  /// Server-composed WhatsApp message persisted with the saved order.
+  whatsAppMessage   String?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  booking           Booking            @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  items             AddOnOrderItem[]
+
+  @@index([paymentStatus])
+  @@index([serviceStatus])
+  @@index([quoteStatus])
+  @@index([createdAt])
+}
+
+/// A price/name snapshot line on an add-on order. `addOnId` is nullable so an
+/// archived/deleted catalogue row never removes historical order detail.
+model AddOnOrderItem {
+  id              String         @id @default(cuid())
+  orderId         String
+  addOnId         String?
+  kind            AddOnItemKind
+  name            String
+  description     String?
+  category        String?
+  unitPricePaise  Int
+  quantity        Int            @default(1)
+  lineTotalPaise  Int
+  /// Set only for EARLY_CHECK_IN / LATE_CHECKOUT snapshots.
+  durationMinutes Int?
+  /// The CheckInCheckoutOption id used for early/late snapshots.
+  sourceOptionId  String?
+  createdAt       DateTime       @default(now())
+  order           AddOnOrder     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  addOn           AddOn?         @relation(fields: [addOnId], references: [id], onDelete: SetNull)
+
+  @@index([orderId])
+  @@index([addOnId])
+}
+
 enum BookingStatus {
   PENDING
   CONFIRMED
@@ -646,4 +767,38 @@ enum WorkStatus {
 enum SettlementStatus {
   UNSETTLED
   SETTLED
+}
+
+/// Manual admin verification of an add-on UPI transfer. Kept separate from the
+/// normal Booking.paymentStatus so add-ons never overwrite the stay payment.
+enum AddOnPaymentStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+/// Service fulfilment state, independent of payment verification.
+enum AddOnServiceStatus {
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  IN_PROGRESS
+  COMPLETED
+}
+
+/// Custom-requirement quotation lifecycle.
+enum AddOnQuoteStatus {
+  NOT_REQUESTED
+  REQUESTED
+  QUOTED
+  ACCEPTED
+  REJECTED
+}
+
+/// Where an order line came from: the dynamic catalogue or the existing
+/// early check-in / late checkout option configuration.
+enum AddOnItemKind {
+  CATALOGUE
+  EARLY_CHECK_IN
+  LATE_CHECKOUT
 }

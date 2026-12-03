@@ -79,6 +79,22 @@ import {
   adminUpdateCheckInCheckoutSettingsHandler,
 } from '../controllers/checkInCheckoutController.js'
 import {
+  adminAcceptAddOnPaymentHandler,
+  adminAcceptAddOnQuotePaymentHandler,
+  adminCreateAddOnHandler,
+  adminDeleteAddOnHandler,
+  adminDeleteAddOnImageHandler,
+  adminListAddOnOrdersHandler,
+  adminListAddOnsHandler,
+  adminQuoteAddOnOrderHandler,
+  adminRejectAddOnPaymentHandler,
+  adminRejectAddOnQuotePaymentHandler,
+  adminReorderAddOnsHandler,
+  adminUpdateAddOnHandler,
+  adminUpdateAddOnServiceHandler,
+  adminUploadAddOnImageHandler,
+} from '../controllers/addOnController.js'
+import {
   exportDetailsExcelHandler,
   exportDetailsPdfHandler,
   listDetailsHandler,
@@ -289,6 +305,64 @@ router.delete(
   requireCsrfHeader,
   auth,
   adminDeleteCheckInCheckoutOptionHandler
+)
+
+// Dynamic add-on catalogue. Every mutation needs the admin session + CSRF
+// header; image upload reuses the shared multer middleware and Vercel Blob
+// storage. Archive/safe-delete is decided by the service from historical usage.
+router.get('/add-ons', auth, adminListAddOnsHandler)
+router.post('/add-ons', requireCsrfHeader, auth, adminCreateAddOnHandler)
+router.put('/add-ons/reorder', requireCsrfHeader, auth, adminReorderAddOnsHandler)
+router.patch('/add-ons/:id', requireCsrfHeader, auth, adminUpdateAddOnHandler)
+router.delete('/add-ons/:id', requireCsrfHeader, auth, adminDeleteAddOnHandler)
+router.post(
+  '/add-ons/:id/image',
+  requireCsrfHeader,
+  auth,
+  uploadImageMiddleware,
+  adminUploadAddOnImageHandler
+)
+router.delete('/add-ons/:id/image', requireCsrfHeader, auth, adminDeleteAddOnImageHandler)
+
+// Add-on orders. Payment verification, service fulfilment and custom-requirement
+// quotations are separate state machines on the AddOnOrder row; none of these
+// routes ever touch the original Booking payment.
+router.get('/add-on-orders', auth, adminListAddOnOrdersHandler)
+router.post(
+  '/add-on-orders/:id/payment/accept',
+  requireCsrfHeader,
+  auth,
+  adminAcceptAddOnPaymentHandler
+)
+router.post(
+  '/add-on-orders/:id/payment/reject',
+  requireCsrfHeader,
+  auth,
+  adminRejectAddOnPaymentHandler
+)
+router.patch(
+  '/add-on-orders/:id/service',
+  requireCsrfHeader,
+  auth,
+  adminUpdateAddOnServiceHandler
+)
+router.post(
+  '/add-on-orders/:id/quote',
+  requireCsrfHeader,
+  auth,
+  adminQuoteAddOnOrderHandler
+)
+router.post(
+  '/add-on-orders/:id/quote-payment/accept',
+  requireCsrfHeader,
+  auth,
+  adminAcceptAddOnQuotePaymentHandler
+)
+router.post(
+  '/add-on-orders/:id/quote-payment/reject',
+  requireCsrfHeader,
+  auth,
+  adminRejectAddOnQuotePaymentHandler
 )
 
 // Customer reviews. Reads need a valid admin session; replies and deletes also
