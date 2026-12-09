@@ -110,12 +110,14 @@ test('verifySession rejects non-admin subjects', () => {
   assert.equal(payload?.sub, 'admin')
 })
 
-test('sessionCookie flags are serverless-safe and production-Secure', () => {
+test('sessionCookie is first-party by default and production-Secure', () => {
   const prod = baseConfig()
   const cookie = sessionCookie(ADMIN_COOKIE_NAME, 'abc123', prod)
   assert.ok(cookie.includes('HttpOnly'))
   assert.ok(cookie.includes('Path=/'))
-  assert.ok(cookie.includes('SameSite=None'))
+  // Same-origin /api proxy in production makes Lax the safe default.
+  assert.ok(cookie.includes('SameSite=Lax'))
+  assert.ok(!cookie.includes('SameSite=None'))
   assert.ok(cookie.includes('Secure'))
   assert.ok(cookie.endsWith('Secure'))
 
@@ -128,6 +130,18 @@ test('sessionCookie flags are serverless-safe and production-Secure', () => {
   const devCookie = sessionCookie(ADMIN_COOKIE_NAME, 'abc123', dev)
   assert.ok(devCookie.includes('SameSite=Lax'))
   assert.ok(!devCookie.includes('Secure'))
+})
+
+test('SESSION COOKIE: cross-site deployments can explicitly opt into SameSite=None', () => {
+  const crossSite = baseConfig({ ADMIN_COOKIE_SAMESITE: 'None' })
+  assert.equal(crossSite.sameSite, 'None')
+  const cookie = sessionCookie(ADMIN_COOKIE_NAME, 'abc123', crossSite)
+  assert.ok(cookie.includes('SameSite=None'))
+  assert.ok(cookie.includes('Secure'))
+
+  // Unknown/blank values must not accidentally disable the protections.
+  assert.equal(baseConfig({ ADMIN_COOKIE_SAMESITE: 'banana' }).sameSite, 'Lax')
+  assert.equal(baseConfig({ ADMIN_COOKIE_SAMESITE: 'strict' }).sameSite, 'Strict')
 })
 
 test('clearSessionCookie expires the session immediately', () => {

@@ -388,9 +388,10 @@ describe('AdminShell desktop header', () => {
     const hamburger = screen.getByRole('button', { name: 'Open admin menu' })
 
     // Both must flip on the same width, otherwise the header can show the full
-    // row and the hamburger at once (or neither).
-    expect(desktopNav.className).toContain('lg:flex')
-    expect(hamburger.className).toContain('lg:hidden')
+    // row and the hamburger at once (or neither). The inline row starts at xl so
+    // iPad widths (768–1194px) keep the roomier drawer instead of a squeezed row.
+    expect(desktopNav.className).toContain('xl:flex')
+    expect(hamburger.className).toContain('xl:hidden')
 
     // Opening More must not disturb the mobile drawer, and vice versa.
     await openMoreMenu()

@@ -113,7 +113,7 @@ export function AdminMoreMenu({ items, onSignOut }: AdminMoreMenuProps) {
     // sections" landmark stays limited to the four inline links.
     <div
       ref={rootRef}
-      className="relative hidden shrink-0 self-stretch items-center lg:flex"
+      className="relative hidden shrink-0 self-stretch items-center xl:flex"
     >
       <button
         ref={triggerRef}

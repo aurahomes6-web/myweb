@@ -3,9 +3,11 @@ import type { NextFunction, Request, Response } from 'express'
 import type { PrismaClient } from '../generated/prisma/client.js'
 import {
   clearSessionCookie,
+  parseSameSite,
   readSessionCookies,
   safeEqual,
   sessionCookie,
+  type AdminSameSite,
 } from './adminAuth.js'
 
 /**
@@ -40,6 +42,7 @@ export const MAX_MANAGER_PASSWORD_LENGTH = 128
 export interface ManagerEnv {
   MANAGER_SESSION_SECRET?: unknown
   MANAGER_SESSION_TTL_HOURS?: unknown
+  MANAGER_COOKIE_SAMESITE?: unknown
   NODE_ENV?: unknown
 }
 
@@ -47,6 +50,7 @@ export interface ManagerSessionConfig {
   secret: string
   ttlMs: number
   secure: boolean
+  sameSite: AdminSameSite
 }
 
 export interface ManagerSessionPayload {
@@ -82,6 +86,7 @@ export function managerSessionConfig(env: ManagerEnv): ManagerSessionConfig | nu
     secret,
     ttlMs: Math.round(ttlHours * 60 * 60 * 1000),
     secure: env.NODE_ENV === 'production',
+    sameSite: parseSameSite(env.MANAGER_COOKIE_SAMESITE),
   }
 }
 
@@ -217,12 +222,13 @@ export function getManagerSessionToken(req: Request): string | undefined {
 
 export function managerSessionCookie(value: string, config: ManagerSessionConfig): string {
   return sessionCookie(MANAGER_COOKIE_NAME, value, {
-    // sessionCookie only needs ttlMs/secure from an AdminConfig-shaped object.
+    // sessionCookie only needs ttlMs/secure/sameSite from an AdminConfig-shaped object.
     username: '',
     password: '',
     secret: config.secret,
     ttlMs: config.ttlMs,
     secure: config.secure,
+    sameSite: config.sameSite,
   })
 }
 
@@ -233,6 +239,7 @@ export function clearManagerSessionCookie(config: ManagerSessionConfig): string 
     secret: config.secret,
     ttlMs: config.ttlMs,
     secure: config.secure,
+    sameSite: config.sameSite,
   })
 }
 

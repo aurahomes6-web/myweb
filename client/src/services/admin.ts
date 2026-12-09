@@ -67,6 +67,24 @@ import type {
  */
 export const ADMIN_ENDPOINT = `${API_BASE_URL}/api/admin`
 
+/**
+ * Fired whenever an authenticated admin call comes back 401 (expired/invalid
+ * session). The shell listens for this and returns to the login screen; network
+ * errors and 5xx responses deliberately do NOT fire it, so a temporary outage
+ * never looks like a logout.
+ */
+export const ADMIN_UNAUTHORIZED_EVENT = 'aura:admin-unauthorized'
+
+function signalAdminUnauthorized(response: Response, isLoginRequest = false): void {
+  if (isLoginRequest || response.status !== 401) return
+  if (typeof window === 'undefined') return
+  window.dispatchEvent(new Event(ADMIN_UNAUTHORIZED_EVENT))
+}
+
+export function isAdminUnauthorized(error: unknown): boolean {
+  return error instanceof AdminApiError && error.status === 401
+}
+
 export class AdminApiError extends Error {
   status: number
   code: string
@@ -95,6 +113,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers,
     credentials: 'include',
   })
+
+  signalAdminUnauthorized(response, path === '/login')
 
   const json: unknown = await response.json().catch(() => null)
   if (!response.ok) {
@@ -311,6 +331,7 @@ export async function uploadAdminPropertyImage(
       body: form,
     }
   )
+  signalAdminUnauthorized(response)
   const json: unknown = await response.json().catch(() => null)
   if (!response.ok) throw parseAdminError(json, 'Image upload failed. Please check the file and try again.')
   return (json as { image: AdminPropertyImage }).image
@@ -425,6 +446,7 @@ export async function uploadAdminHomepageVisual(file: File): Promise<AdminHomepa
     credentials: 'include',
     body: form,
   })
+  signalAdminUnauthorized(response)
   const json: unknown = await response.json().catch(() => null)
   if (!response.ok) {
     throw parseAdminError(json, 'The homepage visual could not be uploaded. Please try again.')
@@ -466,6 +488,7 @@ export async function uploadAdminPromotionImage(file: File): Promise<AdminPromot
     credentials: 'include',
     body: form,
   })
+  signalAdminUnauthorized(response)
   const json: unknown = await response.json().catch(() => null)
   if (!response.ok) {
     throw parseAdminError(json, 'The promotion image could not be uploaded. Please try again.')
@@ -740,6 +763,7 @@ export async function uploadAdminPaymentQr(file: File): Promise<AdminPaymentSett
     credentials: 'include',
     body: form,
   })
+  signalAdminUnauthorized(response)
   const json: unknown = await response.json().catch(() => null)
   if (!response.ok) {
     throw parseAdminError(json, 'The QR image could not be uploaded. Please try again.')
@@ -769,6 +793,8 @@ export async function downloadBookingReport(range: BookingReportRange): Promise<
     headers: { 'X-Requested-With': 'XMLHttpRequest' },
     credentials: 'include',
   })
+
+  signalAdminUnauthorized(response)
 
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as Partial<AdminApiErrorShape> | null
@@ -967,6 +993,7 @@ export async function uploadAdminAddOnImage(id: string, file: File): Promise<Adm
     credentials: 'include',
     body: form,
   })
+  signalAdminUnauthorized(response)
   const json: unknown = await response.json().catch(() => null)
   if (!response.ok) {
     throw parseAdminError(json, 'The add-on image could not be uploaded. Please try again.')

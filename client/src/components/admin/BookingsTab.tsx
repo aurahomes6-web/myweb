@@ -175,8 +175,8 @@ export function BookingsTab() {
           </h1>
         </div>
 
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1 rounded-full border border-surface-300/50 p-1">
+        <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
+          <div className="flex flex-wrap items-center gap-1 rounded-full border border-surface-300/50 p-1">
             {(['ALL', 'PENDING', 'CONFIRMED', 'CANCELLED'] as const).map((value) => (
               <button
                 key={value}

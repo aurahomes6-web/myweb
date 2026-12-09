@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AddOnOrdersTab } from '@/components/admin/AddOnOrdersTab'
 import type { AdminAddOnOrder } from '@/types/admin'
@@ -128,6 +128,34 @@ describe('AddOnOrdersTab', () => {
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('original booking payment is not changed'))
     expect(await screen.findByText('Payment: accepted')).toBeTruthy()
     expect(screen.getByText('Service: pending review')).toBeTruthy()
+  })
+
+  it('shows placeholders rather than false zero counts while loading, and stacks the summary on small screens', async () => {
+    let resolveOrders: ((orders: AdminAddOnOrder[]) => void) | undefined
+    admin.fetchAdminAddOnOrders.mockImplementation(
+      () =>
+        new Promise<AdminAddOnOrder[]>((resolve) => {
+          resolveOrders = resolve
+        })
+    )
+
+    render(<AddOnOrdersTab />)
+
+    const requestsCard = screen.getByText('Requests').parentElement as HTMLElement
+    // Unknown totals must not be presented as a real zero.
+    expect(screen.getAllByText('—')).toHaveLength(4)
+    expect(requestsCard.textContent).toContain('—')
+    expect(requestsCard.textContent).not.toMatch(/\b0\b/)
+    // Two columns on small screens, four from `sm` upwards.
+    expect(requestsCard.parentElement?.className).toContain('grid-cols-2')
+    expect(requestsCard.parentElement?.className).toContain('sm:grid-cols-4')
+
+    await act(async () => {
+      resolveOrders?.([order()])
+    })
+
+    await waitFor(() => expect(requestsCard.textContent).toContain('1'))
+    expect(screen.queryAllByText('—')).toHaveLength(0)
   })
 
   it('updates service fulfilment independently and sends a quotation', async () => {

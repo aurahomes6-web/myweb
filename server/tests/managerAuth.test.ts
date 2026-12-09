@@ -134,11 +134,21 @@ test('an admin session token does not verify as a manager session', () => {
   assert.equal(verifyManagerSession(config(), adminToken), null)
 })
 
-test('cookies are HttpOnly and Secure in production', () => {
+test('cookies are HttpOnly, first-party by default, and Secure in production', () => {
   const production = managerSessionCookie('token', config())
   assert.ok(production.includes('HttpOnly'))
   assert.ok(production.includes('Secure'))
-  assert.ok(production.includes('SameSite=None'))
+  assert.ok(production.includes('SameSite=Lax'))
+  assert.ok(!production.includes('SameSite=None'))
+
+  const crossSite = managerSessionConfig({
+    MANAGER_SESSION_SECRET: 'x',
+    MANAGER_COOKIE_SAMESITE: 'None',
+    NODE_ENV: 'production',
+  }) as ManagerSessionConfig
+  const crossSiteCookie = managerSessionCookie('token', crossSite)
+  assert.ok(crossSiteCookie.includes('SameSite=None'))
+  assert.ok(crossSiteCookie.includes('Secure'))
 
   const dev = managerSessionConfig({ MANAGER_SESSION_SECRET: 'x', NODE_ENV: 'development' }) as ManagerSessionConfig
   const devCookie = managerSessionCookie('token', dev)

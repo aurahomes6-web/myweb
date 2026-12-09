@@ -6,16 +6,25 @@ import type { NextFunction, Request, Response } from 'express'
  *
  * Credentials and a signing secret come from environment variables only — never
  * hard-coded. Successful login issues an HMAC-SHA256 signed, HttpOnly cookie
- * that carries its own expiry. Because the public site and the API live on
- * different origins, the cookie is SameSite=None + Secure in production and
- * every mutating admin request must send a custom header (CSRF defence).
+ * that carries its own expiry.
+ *
+ * The browser now talks to the API through a same-origin `/api/*` proxy on the
+ * public site (see client/vercel.json), so the session cookie is first-party and
+ * defaults to `SameSite=Lax` + `Secure` in production. That keeps Safari/iPad
+ * from rejecting it as a third-party cookie. Deployments that intentionally
+ * keep the API on a different origin can opt back into `SameSite=None` with
+ * `ADMIN_COOKIE_SAMESITE=None`. Every mutating admin request must send a custom
+ * header (CSRF defence) either way.
  */
+
+export type AdminSameSite = 'Lax' | 'Strict' | 'None'
 
 export interface AdminEnv {
   ADMIN_USERNAME?: unknown
   ADMIN_PASSWORD?: unknown
   ADMIN_SESSION_SECRET?: unknown
   ADMIN_SESSION_TTL_HOURS?: unknown
+  ADMIN_COOKIE_SAMESITE?: unknown
   NODE_ENV?: unknown
 }
 
@@ -25,6 +34,22 @@ export interface AdminConfig {
   secret: string
   ttlMs: number
   secure: boolean
+  sameSite: AdminSameSite
+}
+
+/** Parse an explicit cookie policy; unknown/missing values fall back safely. */
+export function parseSameSite(value: unknown, fallback: AdminSameSite = 'Lax'): AdminSameSite {
+  if (typeof value !== 'string') return fallback
+  switch (value.trim().toLowerCase()) {
+    case 'none':
+      return 'None'
+    case 'strict':
+      return 'Strict'
+    case 'lax':
+      return 'Lax'
+    default:
+      return fallback
+  }
 }
 
 export const ADMIN_COOKIE_NAME = 'aura_admin_session'
@@ -74,6 +99,7 @@ export function adminConfig(env: AdminEnv): AdminConfig | null {
     secret,
     ttlMs: Math.round(ttlHours * 60 * 60 * 1000),
     secure: env.NODE_ENV === 'production',
+    sameSite: parseSameSite(env.ADMIN_COOKIE_SAMESITE),
   }
 }
 
@@ -139,26 +165,29 @@ export function verifySession(
 }
 
 export function sessionCookie(name: string, value: string, config: AdminConfig): string {
+  const sameSite = config.sameSite ?? 'Lax'
   const parts = [
     `${name}=${value}`,
     'Path=/',
     'HttpOnly',
     `Max-Age=${Math.floor(config.ttlMs / 1000)}`,
-    `SameSite=${config.secure ? 'None' : 'Lax'}`,
+    `SameSite=${sameSite}`,
   ]
-  if (config.secure) parts.push('Secure')
+  // Browsers require Secure whenever SameSite=None; production is HTTPS.
+  if (config.secure || sameSite === 'None') parts.push('Secure')
   return parts.join('; ')
 }
 
 export function clearSessionCookie(name: string, config: AdminConfig): string {
+  const sameSite = config.sameSite ?? 'Lax'
   const parts = [
     `${name}=`,
     'Path=/',
     'HttpOnly',
     'Max-Age=0',
-    `SameSite=${config.secure ? 'None' : 'Lax'}`,
+    `SameSite=${sameSite}`,
   ]
-  if (config.secure) parts.push('Secure')
+  if (config.secure || sameSite === 'None') parts.push('Secure')
   return parts.join('; ')
 }
 

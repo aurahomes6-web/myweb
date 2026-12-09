@@ -112,7 +112,7 @@ export function BookingReportDialog({ onClose }: { onClose: () => void }) {
         role="dialog"
         aria-modal="true"
         aria-label="Download booking report"
-        className="card-surface w-full max-w-xl rounded-panel p-6 shadow-2xl sm:p-8"
+        className="card-surface max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-panel p-6 shadow-2xl sm:p-8"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">

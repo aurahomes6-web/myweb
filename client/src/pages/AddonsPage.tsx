@@ -4,6 +4,7 @@ import { motion } from 'framer-motion'
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowRight,
   BadgeCheck,
   CalendarDays,
   CalendarX2,
@@ -52,17 +53,19 @@ import type {
  * Public Add-ons page.
  *
  * Flow:
- *   1. Verify the Booking ID + primary phone against the database. Nothing from
- *      the browser is trusted; the catalogue stays hidden until verification.
- *   2. Pick dynamic catalogue add-ons (prices come from the server), optional
- *      early check-in / late checkout options, and/or describe custom needs.
+ *   1. Browse the live catalogue, extra-time options and custom requirements
+ *      immediately. No Booking ID or phone is needed to look around.
+ *   2. At checkout, verify the Booking ID + primary phone against the database
+ *      (the existing secure ownership check). Nothing from the browser is
+ *      trusted; catalogue prices and the final total are recomputed server-side.
  *   3. Pay the server-calculated priced total via the existing dynamic UPI
  *      settings and submit the UTR. Custom-only requests ask for a quotation
  *      and never show a fabricated payment amount.
  *   4. The saved order is shown before WhatsApp is opened. The WhatsApp link is
  *      built by the server from the persisted order.
  *
- * Submitting never changes the booking's dates, payment or confirmation status.
+ * Selections survive moving between the browse and checkout steps. Submitting
+ * never changes the booking's dates, payment or confirmation status.
  */
 
 const MAX_QTY_FALLBACK = 20
@@ -78,6 +81,8 @@ type SubmitState =
   | { kind: 'idle' }
   | { kind: 'submitting' }
   | { kind: 'error'; message: string }
+
+type Step = 'choose' | 'checkout'
 
 function StatusPill({
   tone,
@@ -766,7 +771,10 @@ export default function AddonsPage() {
     (searchParams.get('booking') ?? '').trim().toUpperCase()
   )
   const [phone, setPhone] = useState('')
+  const [step, setStep] = useState<Step>('choose')
   const [verifyState, setVerifyState] = useState<VerifyState>({ kind: 'idle' })
+  const [checkoutNotice, setCheckoutNotice] = useState<string | null>(null)
+  const [selectionError, setSelectionError] = useState<string | null>(null)
 
   const [catalogue, setCatalogue] = useState<AddOnInfo[]>([])
   const [catalogueLoading, setCatalogueLoading] = useState(true)
@@ -867,10 +875,18 @@ export default function AddonsPage() {
     setSaved(null)
     setSubmittedHere(false)
     setLookupError(null)
+    setCheckoutNotice(null)
     try {
       const next = await verifyAddOnBooking({ bookingCode: code, primaryPhone: contact })
       setVerifyState({ kind: 'ready', summary: next })
       setBookingCode(next.code)
+      if (next.hasCheckInRequest) {
+        setEarlyId('')
+        setLateId('')
+        setCheckoutNotice(
+          'An early check-in / late checkout request already exists for this booking, so extra time is not available in this request. Contact AURA HOMES if you need to change it.'
+        )
+      }
       if (next.hasExistingOrder && next.existingOrder) {
         setLookupLoading(true)
         try {
@@ -909,13 +925,33 @@ export default function AddonsPage() {
     setSaved(null)
     setSubmittedHere(false)
     setLookupError(null)
-    setQuantities({})
-    setEarlyId('')
-    setLateId('')
-    setCustomRequirements('')
+    setCheckoutNotice(null)
     setUtr('')
     setUtrError(null)
     setSubmitState({ kind: 'idle' })
+  }
+
+  function handleContinue() {
+    if (!hasSelection) {
+      setSelectionError(
+        'Choose at least one add-on, an extra-time option, or describe your requirements before continuing.'
+      )
+      return
+    }
+    setSelectionError(null)
+    setCheckoutNotice(null)
+    setStep('checkout')
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' })
+    }
+  }
+
+  function handleBackToSelection() {
+    setSelectionError(null)
+    setStep('choose')
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' })
+    }
   }
 
   function setQuantity(id: string, quantity: number) {
@@ -925,7 +961,13 @@ export default function AddonsPage() {
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!summary || !summary.eligible) return
+    if (!summary || !summary.eligible) {
+      setSubmitState({
+        kind: 'error',
+        message: 'Verify an eligible booking at checkout before saving this request.',
+      })
+      return
+    }
     if (!hasSelection) {
       setSubmitState({
         kind: 'error',
@@ -996,6 +1038,96 @@ export default function AddonsPage() {
   const showForm =
     summary !== null && summary.eligible && !summary.hasExistingOrder && !lookupLoading
 
+  const canReviewSelection =
+    !summary || (summary.eligible && !summary.hasExistingOrder)
+
+  const selectionSummary = (
+    <div className="card-surface rounded-panel p-6 sm:p-7">
+      <div className="flex items-center gap-3">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-purple/30 to-cyan/20 text-cyan-bright">
+          <Wallet size={18} />
+        </div>
+        <h2 className="font-display text-base font-semibold text-text-primary">
+          Request summary
+        </h2>
+      </div>
+
+      <div className="mt-5 flex flex-col gap-2">
+        {cartLines.length === 0 && !early && !late && (
+          <p className="rounded-2xl border border-surface-300/50 bg-surface-100/40 p-4 text-sm text-text-muted">
+            No priced extras selected yet.
+          </p>
+        )}
+        {cartLines.map((line) => (
+          <div
+            key={line.item.id}
+            className="flex items-center justify-between gap-4 rounded-2xl border border-surface-300/50 bg-surface-100/40 px-4 py-3"
+          >
+            <span className="text-sm text-text-secondary">
+              {line.item.name}
+              {line.quantity > 1 && (
+                <span className="ml-1.5 text-xs text-text-muted">× {line.quantity}</span>
+              )}
+            </span>
+            <span className="text-sm font-semibold text-text-primary">
+              {formatINR(line.item.pricePaise * line.quantity)}
+            </span>
+          </div>
+        ))}
+        {early && (
+          <div className="flex items-center justify-between gap-4 rounded-2xl border border-surface-300/50 bg-surface-100/40 px-4 py-3">
+            <span className="text-sm text-text-secondary">
+              {early.label} · {formatDurationHours(early.durationMinutes)}
+            </span>
+            <span className="text-sm font-semibold text-text-primary">
+              {formatINR(early.pricePaise)}
+            </span>
+          </div>
+        )}
+        {late && (
+          <div className="flex items-center justify-between gap-4 rounded-2xl border border-surface-300/50 bg-surface-100/40 px-4 py-3">
+            <span className="text-sm text-text-secondary">
+              {late.label} · {formatDurationHours(late.durationMinutes)}
+            </span>
+            <span className="text-sm font-semibold text-text-primary">
+              {formatINR(late.pricePaise)}
+            </span>
+          </div>
+        )}
+        {customTrimmed && (
+          <div className="rounded-2xl border border-surface-300/50 bg-surface-100/40 p-4">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
+              Other requirements
+            </p>
+            <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-text-secondary">
+              {customTrimmed}
+            </p>
+          </div>
+        )}
+      </div>
+
+      <div className="mt-4 flex items-center justify-between border-t border-surface-300/40 pt-4">
+        <div>
+          <p className="text-sm font-semibold text-text-primary">Priced total</p>
+          <p className="text-[11px] text-text-muted">
+            Server-verified amount · custom requirements excluded
+          </p>
+        </div>
+        <p className="font-display text-2xl font-bold tracking-tight text-text-primary">
+          {formatINR(pricedTotalPaise)}
+        </p>
+      </div>
+
+      {customTrimmed && (
+        <p className="mt-4 flex items-start gap-2 rounded-2xl border border-amber/35 bg-amber/10 p-4 text-xs leading-relaxed text-text-secondary">
+          <Quote size={14} className="mt-0.5 shrink-0 text-amber-bright" />
+          Your other requirements have no payable amount yet. This request will be
+          marked “quotation required” and AURA HOMES will share a separate quote.
+        </p>
+      )}
+    </div>
+  )
+
   return (
     <div className="mx-auto max-w-5xl px-5 pb-28 pt-28 sm:px-8 lg:pt-32">
       <Link
@@ -1019,193 +1151,49 @@ export default function AddonsPage() {
           MAKE YOUR STAY <span className="text-gradient">YOURS</span>
         </h1>
         <p className="mt-5 max-w-2xl text-base leading-relaxed text-text-secondary">
-          Verify your booking, choose extras, request early check-in or late
-          checkout, and tell us anything else you need. Every request is checked
-          by AURA HOMES — nothing is charged or changed automatically.
+          Choose extras, request early check-in or late checkout, and tell us
+          anything else you need. You only enter your Booking ID and phone at
+          checkout. Every request is checked by AURA HOMES — nothing is charged or
+          changed automatically.
         </p>
 
+        <div className="mt-6 flex items-center gap-3 text-[10px] font-semibold uppercase tracking-[0.2em]">
+          <span
+            className={cn(
+              'rounded-full px-3 py-1',
+              step === 'choose'
+                ? 'bg-cyan/15 text-cyan-bright'
+                : 'bg-surface-300/40 text-text-muted'
+            )}
+          >
+            1 · Choose
+          </span>
+          <span className="h-px w-6 bg-surface-300/60" />
+          <span
+            className={cn(
+              'rounded-full px-3 py-1',
+              step === 'checkout'
+                ? 'bg-cyan/15 text-cyan-bright'
+                : 'bg-surface-300/40 text-text-muted'
+            )}
+          >
+            2 · Checkout
+          </span>
+        </div>
+
+        {step === 'checkout' && (
+          <button
+            type="button"
+            onClick={handleBackToSelection}
+            className="mt-6 inline-flex items-center gap-1.5 text-sm text-text-muted transition-colors hover:text-text-primary"
+          >
+            <ArrowLeft size={14} /> Back to add-ons
+          </button>
+        )}
+
         <div className="mt-9 flex flex-col gap-6">
-          {verifyState.kind !== 'ready' && (
-            <form onSubmit={handleVerify} noValidate className="card-surface rounded-panel p-6 sm:p-7">
-              <div className="flex items-start gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-purple/30 to-cyan/20 text-cyan-bright">
-                  <ShieldCheck size={18} />
-                </div>
-                <div>
-                  <h2 className="font-display text-base font-semibold text-text-primary">
-                    Verify your booking first
-                  </h2>
-                  <p className="mt-1 text-sm leading-relaxed text-text-muted">
-                    Add-ons are only available after we match your Booking ID with
-                    the primary contact phone used for the stay.
-                  </p>
-                </div>
-              </div>
-
-              <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
-                    Booking ID
-                  </span>
-                  <input
-                    type="text"
-                    autoComplete="off"
-                    spellCheck={false}
-                    placeholder="e.g. AURA8F2K9Q"
-                    value={bookingCode}
-                    onChange={(event) => {
-                      setBookingCode(event.target.value.toUpperCase())
-                      if (verifyState.kind === 'error') setVerifyState({ kind: 'idle' })
-                    }}
-                    className="input-glass w-full px-4 py-3 font-mono text-sm uppercase tracking-[0.08em] text-text-primary placeholder:normal-case placeholder:tracking-normal placeholder:text-text-muted/50"
-                  />
-                </label>
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
-                    Primary contact phone
-                  </span>
-                  <input
-                    type="tel"
-                    autoComplete="tel"
-                    inputMode="tel"
-                    placeholder="10-digit mobile number"
-                    value={phone}
-                    onChange={(event) => {
-                      setPhone(event.target.value)
-                      if (verifyState.kind === 'error') setVerifyState({ kind: 'idle' })
-                    }}
-                    className="input-glass w-full px-4 py-3 text-sm text-text-primary placeholder:text-text-muted/50"
-                  />
-                </label>
-              </div>
-
-              {verifyState.kind === 'error' && (
-                <p role="alert" className="mt-4 flex items-start gap-2 text-sm text-magenta-bright">
-                  <AlertCircle size={15} className="mt-0.5 shrink-0" />
-                  {verifyState.message}
-                </p>
-              )}
-
-              <button
-                type="submit"
-                disabled={verifyState.kind === 'loading'}
-                className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-purple via-magenta to-cyan bg-[length:200%_100%] bg-left py-3.5 text-sm font-semibold uppercase tracking-[0.14em] text-ink shadow-glow-purple transition-all duration-300 hover:bg-right hover:shadow-glow-magenta disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:px-8"
-              >
-                {verifyState.kind === 'loading' ? (
-                  <Loader2 size={15} className="animate-spin" />
-                ) : (
-                  <ShieldCheck size={15} />
-                )}
-                {verifyState.kind === 'loading' ? 'Verifying…' : 'Verify booking'}
-              </button>
-              <p className="mt-4 text-[11px] leading-relaxed text-text-muted">
-                We never expose Aadhaar or full guest details. Verification only
-                returns your booking dates, property, guest count and masked phone.
-              </p>
-            </form>
-          )}
-
-          {summary && (
-            <div className="card-surface rounded-panel p-6 sm:p-7">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-purple-bright">
-                    Verified booking
-                  </p>
-                  <h2 className="mt-1 font-display text-lg font-semibold text-text-primary">
-                    {summary.propertyName}
-                  </h2>
-                  <p className="mt-1 text-xs text-text-muted">
-                    Booking <span className="font-mono font-semibold">{summary.code}</span> ·
-                    contact {summary.primaryPhoneMasked}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={resetVerification}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-surface-300/70 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-text-secondary transition-colors hover:border-cyan/45 hover:text-cyan-bright"
-                >
-                  <RefreshCw size={12} /> Change booking
-                </button>
-              </div>
-
-              <div className="mt-5 grid gap-3 sm:grid-cols-4">
-                <div className="rounded-2xl border border-surface-300/50 bg-surface-100/40 p-4">
-                  <p className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.12em] text-text-muted">
-                    <CalendarDays size={11} className="text-cyan-bright" /> Check-in
-                  </p>
-                  <p className="mt-1 text-sm font-semibold text-text-primary">
-                    {formatShortDate(summary.checkIn)}
-                  </p>
-                </div>
-                <div className="rounded-2xl border border-surface-300/50 bg-surface-100/40 p-4">
-                  <p className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.12em] text-text-muted">
-                    <CalendarX2 size={11} className="text-magenta-bright" /> Check-out
-                  </p>
-                  <p className="mt-1 text-sm font-semibold text-text-primary">
-                    {formatShortDate(summary.checkOut)}
-                  </p>
-                </div>
-                <div className="rounded-2xl border border-surface-300/50 bg-surface-100/40 p-4">
-                  <p className="text-[10px] font-medium uppercase tracking-[0.12em] text-text-muted">
-                    Duration
-                  </p>
-                  <p className="mt-1 text-sm font-semibold text-text-primary">
-                    {summary.nights} night{summary.nights === 1 ? '' : 's'}
-                  </p>
-                </div>
-                <div className="rounded-2xl border border-surface-300/50 bg-surface-100/40 p-4">
-                  <p className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.12em] text-text-muted">
-                    <Users size={11} className="text-cyan-bright" /> Guests
-                  </p>
-                  <p className="mt-1 text-sm font-semibold text-text-primary">
-                    {summary.guestCount}
-                  </p>
-                </div>
-              </div>
-
-              {!summary.eligible && (
-                <p className="mt-4 rounded-2xl border border-magenta/40 bg-magenta/10 p-4 text-sm leading-relaxed text-text-secondary">
-                  {summary.eligibilityMessage ??
-                    'Add-ons are not available for this booking.'}
-                </p>
-              )}
-            </div>
-          )}
-
-          {lookupLoading && (
-            <div className="card-surface flex items-center justify-center gap-3 rounded-panel p-6 text-sm text-text-muted">
-              <Loader2 size={16} className="animate-spin" /> Loading your saved request…
-            </div>
-          )}
-
-          {lookupError && (
-            <div
-              role="alert"
-              className="rounded-2xl border border-magenta/50 bg-magenta/10 p-5 text-sm leading-relaxed text-text-secondary"
-            >
-              {lookupError}
-            </div>
-          )}
-
-          {saved && submittedHere && (
-            <SavedOrderCard
-              result={saved}
-              phone={phone.trim()}
-              onUpdated={(order) => setSaved((previous) => (previous ? { ...previous, order } : previous))}
-            />
-          )}
-
-          {summary?.hasExistingOrder && saved && !submittedHere && !lookupLoading && (
-            <ExistingOrderCard
-              result={saved}
-              phone={phone.trim()}
-              onUpdated={(order) => setSaved((previous) => (previous ? { ...previous, order } : previous))}
-            />
-          )}
-
-          {showForm && (
-            <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-6">
+          {step === 'choose' ? (
+            <>
               {(earlyOptions.length > 0 || lateOptions.length > 0) && (
                 <div className="card-surface rounded-panel p-6 sm:p-7">
                   <div className="flex items-start gap-3">
@@ -1241,48 +1229,60 @@ export default function AddonsPage() {
                       this booking. Contact AURA HOMES if you need to change it.
                     </p>
                   ) : (
-                    <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                      {earlyOptions.length > 0 && (
-                        <label className="flex flex-col gap-1.5 rounded-2xl border border-surface-300/50 bg-surface-100/40 p-4">
-                          <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
-                            <Clock size={12} className="text-cyan-bright" /> Early check-in
-                          </span>
-                          <select
-                            value={earlyId}
-                            onChange={(event) => setEarlyId(event.target.value)}
-                            className="rounded-xl border border-surface-300/70 bg-surface-100/60 px-3 py-2.5 text-sm text-text-primary outline-none focus:border-purple/50 focus:ring-2 focus:ring-purple/20"
-                          >
-                            <option value="">No early check-in</option>
-                            {earlyOptions.map((option) => (
-                              <option key={option.id} value={option.id}>
-                                {option.label} · {formatDurationHours(option.durationMinutes)} ·{' '}
-                                {formatINR(option.pricePaise)}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      )}
-                      {lateOptions.length > 0 && (
-                        <label className="flex flex-col gap-1.5 rounded-2xl border border-surface-300/50 bg-surface-100/40 p-4">
-                          <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
-                            <Moon size={12} className="text-magenta-bright" /> Late checkout
-                          </span>
-                          <select
-                            value={lateId}
-                            onChange={(event) => setLateId(event.target.value)}
-                            className="rounded-xl border border-surface-300/70 bg-surface-100/60 px-3 py-2.5 text-sm text-text-primary outline-none focus:border-purple/50 focus:ring-2 focus:ring-purple/20"
-                          >
-                            <option value="">No late checkout</option>
-                            {lateOptions.map((option) => (
-                              <option key={option.id} value={option.id}>
-                                {option.label} · {formatDurationHours(option.durationMinutes)} ·{' '}
-                                {formatINR(option.pricePaise)}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      )}
-                    </div>
+                    <>
+                      <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                        {earlyOptions.length > 0 && (
+                          <label className="flex flex-col gap-1.5 rounded-2xl border border-surface-300/50 bg-surface-100/40 p-4">
+                            <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
+                              <Clock size={12} className="text-cyan-bright" /> Early check-in
+                            </span>
+                            <select
+                              value={earlyId}
+                              onChange={(event) => {
+                                setEarlyId(event.target.value)
+                                if (selectionError) setSelectionError(null)
+                              }}
+                              className="rounded-xl border border-surface-300/70 bg-surface-100/60 px-3 py-2.5 text-sm text-text-primary outline-none focus:border-purple/50 focus:ring-2 focus:ring-purple/20"
+                            >
+                              <option value="">No early check-in</option>
+                              {earlyOptions.map((option) => (
+                                <option key={option.id} value={option.id}>
+                                  {option.label} · {formatDurationHours(option.durationMinutes)} ·{' '}
+                                  {formatINR(option.pricePaise)}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
+                        {lateOptions.length > 0 && (
+                          <label className="flex flex-col gap-1.5 rounded-2xl border border-surface-300/50 bg-surface-100/40 p-4">
+                            <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
+                              <Moon size={12} className="text-magenta-bright" /> Late checkout
+                            </span>
+                            <select
+                              value={lateId}
+                              onChange={(event) => {
+                                setLateId(event.target.value)
+                                if (selectionError) setSelectionError(null)
+                              }}
+                              className="rounded-xl border border-surface-300/70 bg-surface-100/60 px-3 py-2.5 text-sm text-text-primary outline-none focus:border-purple/50 focus:ring-2 focus:ring-purple/20"
+                            >
+                              <option value="">No late checkout</option>
+                              {lateOptions.map((option) => (
+                                <option key={option.id} value={option.id}>
+                                  {option.label} · {formatDurationHours(option.durationMinutes)} ·{' '}
+                                  {formatINR(option.pricePaise)}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
+                      </div>
+                      <p className="mt-3 text-[11px] leading-relaxed text-text-muted">
+                        Availability is checked against your booking after you enter
+                        your Booking ID at checkout.
+                      </p>
+                    </>
                   )}
                 </div>
               )}
@@ -1310,7 +1310,10 @@ export default function AddonsPage() {
                     <Loader2 size={16} className="animate-spin" /> Loading add-ons…
                   </div>
                 ) : catalogueError ? (
-                  <p role="alert" className="mt-5 rounded-2xl border border-magenta/40 bg-magenta/10 p-4 text-sm text-text-secondary">
+                  <p
+                    role="alert"
+                    className="mt-5 rounded-2xl border border-magenta/40 bg-magenta/10 p-4 text-sm text-text-secondary"
+                  >
                     {catalogueError}
                   </p>
                 ) : catalogue.length === 0 ? (
@@ -1356,6 +1359,7 @@ export default function AddonsPage() {
                   value={customRequirements}
                   onChange={(event) => {
                     setCustomRequirements(event.target.value)
+                    if (selectionError) setSelectionError(null)
                     if (submitState.kind === 'error') setSubmitState({ kind: 'idle' })
                   }}
                   maxLength={MAX_CUSTOM_REQUIREMENTS}
@@ -1373,175 +1377,324 @@ export default function AddonsPage() {
                 </div>
               </div>
 
-              <div className="card-surface rounded-panel p-6 sm:p-7">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-purple/30 to-cyan/20 text-cyan-bright">
-                    <Wallet size={18} />
-                  </div>
-                  <h2 className="font-display text-base font-semibold text-text-primary">
-                    Request summary
-                  </h2>
-                </div>
+              {selectionSummary}
 
-                <div className="mt-5 flex flex-col gap-2">
-                  {cartLines.length === 0 && !early && !late && (
-                    <p className="rounded-2xl border border-surface-300/50 bg-surface-100/40 p-4 text-sm text-text-muted">
-                      No priced extras selected yet.
-                    </p>
-                  )}
-                  {cartLines.map((line) => (
-                    <div
-                      key={line.item.id}
-                      className="flex items-center justify-between gap-4 rounded-2xl border border-surface-300/50 bg-surface-100/40 px-4 py-3"
-                    >
-                      <span className="text-sm text-text-secondary">
-                        {line.item.name}
-                        {line.quantity > 1 && (
-                          <span className="ml-1.5 text-xs text-text-muted">× {line.quantity}</span>
-                        )}
-                      </span>
-                      <span className="text-sm font-semibold text-text-primary">
-                        {formatINR(line.item.pricePaise * line.quantity)}
-                      </span>
-                    </div>
-                  ))}
-                  {early && (
-                    <div className="flex items-center justify-between gap-4 rounded-2xl border border-surface-300/50 bg-surface-100/40 px-4 py-3">
-                      <span className="text-sm text-text-secondary">
-                        {early.label} · {formatDurationHours(early.durationMinutes)}
-                      </span>
-                      <span className="text-sm font-semibold text-text-primary">
-                        {formatINR(early.pricePaise)}
-                      </span>
-                    </div>
-                  )}
-                  {late && (
-                    <div className="flex items-center justify-between gap-4 rounded-2xl border border-surface-300/50 bg-surface-100/40 px-4 py-3">
-                      <span className="text-sm text-text-secondary">
-                        {late.label} · {formatDurationHours(late.durationMinutes)}
-                      </span>
-                      <span className="text-sm font-semibold text-text-primary">
-                        {formatINR(late.pricePaise)}
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                <div className="mt-4 flex items-center justify-between border-t border-surface-300/40 pt-4">
-                  <div>
-                    <p className="text-sm font-semibold text-text-primary">Priced total</p>
-                    <p className="text-[11px] text-text-muted">
-                      Server-verified amount · custom requirements excluded
-                    </p>
-                  </div>
-                  <p className="font-display text-2xl font-bold tracking-tight text-text-primary">
-                    {formatINR(pricedTotalPaise)}
-                  </p>
-                </div>
-
-                {customTrimmed && (
-                  <p className="mt-4 flex items-start gap-2 rounded-2xl border border-amber/35 bg-amber/10 p-4 text-xs leading-relaxed text-text-secondary">
-                    <Quote size={14} className="mt-0.5 shrink-0 text-amber-bright" />
-                    Your other requirements have no payable amount yet. This request
-                    will be marked “quotation required” and AURA HOMES will share a
-                    separate quote.
-                  </p>
-                )}
-              </div>
-
-              {requiresPayment && (
-                <div className="flex flex-col gap-6">
-                  <PaymentDetails settings={settings} />
-                  <div className="card-surface rounded-panel p-6 sm:p-7">
-                    <div className="flex items-start gap-3">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-cyan/30 to-purple/20 text-magenta-bright">
-                        <BadgeCheck size={18} />
-                      </div>
-                      <div>
-                        <h2 className="font-display text-base font-semibold text-text-primary">
-                          Pay the add-on total
-                        </h2>
-                        <p className="mt-1 text-sm leading-relaxed text-text-muted">
-                          Transfer exactly {formatINR(pricedTotalPaise)} using the UPI
-                          details above, then enter the transaction reference. This
-                          payment is tracked separately from your booking payment.
-                        </p>
-                      </div>
-                    </div>
-                    <label
-                      htmlFor="addon-utr"
-                      className="mb-2 mt-5 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.14em] text-text-secondary"
-                    >
-                      <ShieldCheck size={13} className="text-cyan-bright" /> UTR number
-                    </label>
-                    <input
-                      id="addon-utr"
-                      type="text"
-                      autoComplete="off"
-                      spellCheck={false}
-                      placeholder="e.g. 408216918253"
-                      value={utr}
-                      onChange={(event) => {
-                        setUtr(event.target.value)
-                        if (utrError) setUtrError(null)
-                        if (submitState.kind === 'error') setSubmitState({ kind: 'idle' })
-                      }}
-                      className={cn(
-                        'input-glass w-full px-4 py-3.5 font-mono text-sm text-text-primary placeholder:text-text-muted/50',
-                        utrError && 'border-magenta/70'
-                      )}
-                    />
-                    {utrError && (
-                      <p role="alert" className="mt-2 text-xs text-magenta-bright">
-                        {utrError}
-                      </p>
-                    )}
-                    <p className="mt-2 text-[11px] leading-relaxed text-text-muted">
-                      The UTR is stored securely for verification and is never shown
-                      publicly. AURA HOMES confirms the add-on payment separately.
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {!requiresPayment && customTrimmed && (
-                <div className="rounded-2xl border border-cyan/25 bg-cyan/10 p-5 text-sm leading-relaxed text-text-secondary">
-                  <p className="font-semibold text-text-primary">No payment due now</p>
-                  <p className="mt-1">
-                    Your request contains only custom requirements, so there is no
-                    priced total to pay. AURA HOMES will review availability and
-                    share a quotation.
-                  </p>
-                </div>
-              )}
-
-              {submitState.kind === 'error' && (
+              {selectionError && (
                 <div
                   role="alert"
                   className="flex items-start gap-3 rounded-2xl border border-magenta/50 bg-magenta/10 p-5 text-sm leading-relaxed text-text-secondary"
                 >
                   <AlertCircle size={17} className="mt-0.5 shrink-0 text-magenta-bright" />
-                  {submitState.message}
+                  {selectionError}
                 </div>
               )}
 
-              <button
-                type="submit"
-                disabled={submitState.kind === 'submitting' || !hasSelection}
-                className="group inline-flex w-full items-center justify-center gap-2.5 rounded-full bg-gradient-to-r from-purple via-magenta to-cyan bg-[length:200%_100%] bg-left py-4 text-sm font-semibold uppercase tracking-[0.14em] text-ink shadow-glow-purple transition-all duration-300 hover:bg-right hover:shadow-glow-magenta disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {submitState.kind === 'submitting' ? (
-                  <Loader2 size={16} className="animate-spin" />
-                ) : (
-                  <Send size={16} />
-                )}
-                {submitState.kind === 'submitting' ? 'Saving request…' : 'Save add-on request'}
-              </button>
-              <p className="text-center text-[11px] leading-relaxed text-text-muted">
-                This is a request, not an approval. Your booking dates, status and
-                original booking payment will not change.
-              </p>
-            </form>
+              <div className="flex flex-col gap-3">
+                <button
+                  type="button"
+                  onClick={handleContinue}
+                  className="group inline-flex w-full items-center justify-center gap-2.5 rounded-full bg-gradient-to-r from-purple via-magenta to-cyan bg-[length:200%_100%] bg-left py-4 text-sm font-semibold uppercase tracking-[0.14em] text-ink shadow-glow-purple transition-all duration-300 hover:bg-right hover:shadow-glow-magenta"
+                >
+                  Continue to checkout
+                  <ArrowRight size={16} className="transition-transform group-hover:translate-x-0.5" />
+                </button>
+                <p className="text-center text-[11px] leading-relaxed text-text-muted">
+                  Your Booking ID and primary phone are only needed at checkout. Your
+                  selections stay with you between steps.
+                </p>
+              </div>
+            </>
+          ) : (
+            <>
+              {canReviewSelection && selectionSummary}
+
+              {verifyState.kind !== 'ready' && (
+                <form onSubmit={handleVerify} noValidate className="card-surface rounded-panel p-6 sm:p-7">
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-purple/30 to-cyan/20 text-cyan-bright">
+                      <ShieldCheck size={18} />
+                    </div>
+                    <div>
+                      <h2 className="font-display text-base font-semibold text-text-primary">
+                        Verify your booking
+                      </h2>
+                      <p className="mt-1 text-sm leading-relaxed text-text-muted">
+                        Enter the Booking ID from your confirmation and the primary
+                        contact phone used for the stay. We use it only to match this
+                        request to your booking.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                    <label className="flex flex-col gap-1.5">
+                      <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
+                        Booking ID
+                      </span>
+                      <input
+                        type="text"
+                        autoComplete="off"
+                        spellCheck={false}
+                        placeholder="e.g. AURA8F2K9Q"
+                        value={bookingCode}
+                        onChange={(event) => {
+                          setBookingCode(event.target.value.toUpperCase())
+                          if (verifyState.kind === 'error') setVerifyState({ kind: 'idle' })
+                        }}
+                        className="input-glass w-full px-4 py-3 font-mono text-sm uppercase tracking-[0.08em] text-text-primary placeholder:normal-case placeholder:tracking-normal placeholder:text-text-muted/50"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1.5">
+                      <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-text-muted">
+                        Primary contact phone
+                      </span>
+                      <input
+                        type="tel"
+                        autoComplete="tel"
+                        inputMode="tel"
+                        placeholder="10-digit mobile number"
+                        value={phone}
+                        onChange={(event) => {
+                          setPhone(event.target.value)
+                          if (verifyState.kind === 'error') setVerifyState({ kind: 'idle' })
+                        }}
+                        className="input-glass w-full px-4 py-3 text-sm text-text-primary placeholder:text-text-muted/50"
+                      />
+                    </label>
+                  </div>
+
+                  {verifyState.kind === 'error' && (
+                    <p role="alert" className="mt-4 flex items-start gap-2 text-sm text-magenta-bright">
+                      <AlertCircle size={15} className="mt-0.5 shrink-0" />
+                      {verifyState.message}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={verifyState.kind === 'loading'}
+                    className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-purple via-magenta to-cyan bg-[length:200%_100%] bg-left py-3.5 text-sm font-semibold uppercase tracking-[0.14em] text-ink shadow-glow-purple transition-all duration-300 hover:bg-right hover:shadow-glow-magenta disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:px-8"
+                  >
+                    {verifyState.kind === 'loading' ? (
+                      <Loader2 size={15} className="animate-spin" />
+                    ) : (
+                      <ShieldCheck size={15} />
+                    )}
+                    {verifyState.kind === 'loading' ? 'Verifying…' : 'Verify booking'}
+                  </button>
+                  <p className="mt-4 text-[11px] leading-relaxed text-text-muted">
+                    We never expose Aadhaar or full guest details. Verification only
+                    returns your booking dates, property, guest count and masked phone.
+                  </p>
+                </form>
+              )}
+
+              {summary && (
+                <div className="card-surface rounded-panel p-6 sm:p-7">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-purple-bright">
+                        Verified booking
+                      </p>
+                      <h2 className="mt-1 font-display text-lg font-semibold text-text-primary">
+                        {summary.propertyName}
+                      </h2>
+                      <p className="mt-1 text-xs text-text-muted">
+                        Booking <span className="font-mono font-semibold">{summary.code}</span> ·
+                        contact {summary.primaryPhoneMasked}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={resetVerification}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-surface-300/70 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-text-secondary transition-colors hover:border-cyan/45 hover:text-cyan-bright"
+                    >
+                      <RefreshCw size={12} /> Change booking
+                    </button>
+                  </div>
+
+                  <div className="mt-5 grid gap-3 sm:grid-cols-4">
+                    <div className="rounded-2xl border border-surface-300/50 bg-surface-100/40 p-4">
+                      <p className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.12em] text-text-muted">
+                        <CalendarDays size={11} className="text-cyan-bright" /> Check-in
+                      </p>
+                      <p className="mt-1 text-sm font-semibold text-text-primary">
+                        {formatShortDate(summary.checkIn)}
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-surface-300/50 bg-surface-100/40 p-4">
+                      <p className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.12em] text-text-muted">
+                        <CalendarX2 size={11} className="text-magenta-bright" /> Check-out
+                      </p>
+                      <p className="mt-1 text-sm font-semibold text-text-primary">
+                        {formatShortDate(summary.checkOut)}
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-surface-300/50 bg-surface-100/40 p-4">
+                      <p className="text-[10px] font-medium uppercase tracking-[0.12em] text-text-muted">
+                        Duration
+                      </p>
+                      <p className="mt-1 text-sm font-semibold text-text-primary">
+                        {summary.nights} night{summary.nights === 1 ? '' : 's'}
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-surface-300/50 bg-surface-100/40 p-4">
+                      <p className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.12em] text-text-muted">
+                        <Users size={11} className="text-cyan-bright" /> Guests
+                      </p>
+                      <p className="mt-1 text-sm font-semibold text-text-primary">
+                        {summary.guestCount}
+                      </p>
+                    </div>
+                  </div>
+
+                  {!summary.eligible && (
+                    <p className="mt-4 rounded-2xl border border-magenta/40 bg-magenta/10 p-4 text-sm leading-relaxed text-text-secondary">
+                      {summary.eligibilityMessage ??
+                        'Add-ons are not available for this booking.'}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {checkoutNotice && (
+                <div
+                  role="status"
+                  className="flex items-start gap-3 rounded-2xl border border-amber/40 bg-amber/10 p-5 text-sm leading-relaxed text-text-secondary"
+                >
+                  <Clock size={17} className="mt-0.5 shrink-0 text-amber-bright" />
+                  {checkoutNotice}
+                </div>
+              )}
+
+              {lookupLoading && (
+                <div className="card-surface flex items-center justify-center gap-3 rounded-panel p-6 text-sm text-text-muted">
+                  <Loader2 size={16} className="animate-spin" /> Loading your saved request…
+                </div>
+              )}
+
+              {lookupError && (
+                <div
+                  role="alert"
+                  className="rounded-2xl border border-magenta/50 bg-magenta/10 p-5 text-sm leading-relaxed text-text-secondary"
+                >
+                  {lookupError}
+                </div>
+              )}
+
+              {saved && submittedHere && (
+                <SavedOrderCard
+                  result={saved}
+                  phone={phone.trim()}
+                  onUpdated={(order) => setSaved((previous) => (previous ? { ...previous, order } : previous))}
+                />
+              )}
+
+              {summary?.hasExistingOrder && saved && !submittedHere && !lookupLoading && (
+                <ExistingOrderCard
+                  result={saved}
+                  phone={phone.trim()}
+                  onUpdated={(order) => setSaved((previous) => (previous ? { ...previous, order } : previous))}
+                />
+              )}
+
+              {showForm && (
+                <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-6">
+                  {requiresPayment && (
+                    <>
+                      <PaymentDetails settings={settings} />
+                      <div className="card-surface rounded-panel p-6 sm:p-7">
+                        <div className="flex items-start gap-3">
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-cyan/30 to-purple/20 text-magenta-bright">
+                            <BadgeCheck size={18} />
+                          </div>
+                          <div>
+                            <h2 className="font-display text-base font-semibold text-text-primary">
+                              Pay the add-on total
+                            </h2>
+                            <p className="mt-1 text-sm leading-relaxed text-text-muted">
+                              Transfer exactly {formatINR(pricedTotalPaise)} using the UPI
+                              details above, then enter the transaction reference. This
+                              payment is tracked separately from your booking payment.
+                            </p>
+                          </div>
+                        </div>
+                        <label
+                          htmlFor="addon-utr"
+                          className="mb-2 mt-5 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.14em] text-text-secondary"
+                        >
+                          <ShieldCheck size={13} className="text-cyan-bright" /> UTR number
+                        </label>
+                        <input
+                          id="addon-utr"
+                          type="text"
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder="e.g. 408216918253"
+                          value={utr}
+                          onChange={(event) => {
+                            setUtr(event.target.value)
+                            if (utrError) setUtrError(null)
+                            if (submitState.kind === 'error') setSubmitState({ kind: 'idle' })
+                          }}
+                          className={cn(
+                            'input-glass w-full px-4 py-3.5 font-mono text-sm text-text-primary placeholder:text-text-muted/50',
+                            utrError && 'border-magenta/70'
+                          )}
+                        />
+                        {utrError && (
+                          <p role="alert" className="mt-2 text-xs text-magenta-bright">
+                            {utrError}
+                          </p>
+                        )}
+                        <p className="mt-2 text-[11px] leading-relaxed text-text-muted">
+                          The UTR is stored securely for verification and is never shown
+                          publicly. AURA HOMES confirms the add-on payment separately.
+                        </p>
+                      </div>
+                    </>
+                  )}
+
+                  {!requiresPayment && customTrimmed && (
+                    <div className="rounded-2xl border border-cyan/25 bg-cyan/10 p-5 text-sm leading-relaxed text-text-secondary">
+                      <p className="font-semibold text-text-primary">No payment due now</p>
+                      <p className="mt-1">
+                        Your request contains only custom requirements, so there is no
+                        priced total to pay. AURA HOMES will review availability and
+                        share a quotation.
+                      </p>
+                    </div>
+                  )}
+
+                  {submitState.kind === 'error' && (
+                    <div
+                      role="alert"
+                      className="flex items-start gap-3 rounded-2xl border border-magenta/50 bg-magenta/10 p-5 text-sm leading-relaxed text-text-secondary"
+                    >
+                      <AlertCircle size={17} className="mt-0.5 shrink-0 text-magenta-bright" />
+                      {submitState.message}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={submitState.kind === 'submitting' || !hasSelection}
+                    className="group inline-flex w-full items-center justify-center gap-2.5 rounded-full bg-gradient-to-r from-purple via-magenta to-cyan bg-[length:200%_100%] bg-left py-4 text-sm font-semibold uppercase tracking-[0.14em] text-ink shadow-glow-purple transition-all duration-300 hover:bg-right hover:shadow-glow-magenta disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {submitState.kind === 'submitting' ? (
+                      <Loader2 size={16} className="animate-spin" />
+                    ) : (
+                      <Send size={16} />
+                    )}
+                    {submitState.kind === 'submitting' ? 'Saving request…' : 'Save add-on request'}
+                  </button>
+                  <p className="text-center text-[11px] leading-relaxed text-text-muted">
+                    This is a request, not an approval. Your booking dates, status and
+                    original booking payment will not change.
+                  </p>
+                </form>
+              )}
+            </>
           )}
         </div>
       </motion.div>

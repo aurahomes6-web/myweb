@@ -129,13 +129,15 @@ export function PaymentsTab() {
             UPI PAYMENTS
           </h1>
           <p className="mt-1 text-sm text-text-muted">
-            {pendingCount > 0
-              ? `${pendingCount} payment${pendingCount === 1 ? '' : 's'} awaiting verification.`
-              : 'No payments awaiting verification.'}
+            {loadStatus !== 'ready'
+              ? 'Loading payments…'
+              : pendingCount > 0
+                ? `${pendingCount} payment${pendingCount === 1 ? '' : 's'} awaiting verification.`
+                : 'No payments awaiting verification.'}
           </p>
         </div>
 
-        <div className="flex items-center gap-1 rounded-full border border-surface-300/50 p-1">
+        <div className="flex w-full flex-wrap items-center gap-1 rounded-full border border-surface-300/50 p-1 sm:w-auto sm:justify-end">
           {(['ALL', 'PENDING', 'ACCEPTED', 'REJECTED'] as const).map((value) => (
             <button
               key={value}

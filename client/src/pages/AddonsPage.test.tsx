@@ -192,6 +192,13 @@ function renderPage(entry = '/add-ons') {
   )
 }
 
+async function goToCheckout() {
+  await screen.findByText('Airport pickup')
+  fireEvent.click(screen.getByRole('button', { name: 'Add one Airport pickup' }))
+  fireEvent.click(screen.getByRole('button', { name: /Continue to checkout/i }))
+  await screen.findByText('Verify your booking')
+}
+
 async function verifyBooking() {
   fireEvent.change(screen.getByPlaceholderText('e.g. AURA8F2K9Q'), {
     target: { value: 'AH123456' },
@@ -217,30 +224,54 @@ afterEach(() => {
 })
 
 describe('AddonsPage', () => {
-  it('hides the catalogue until the booking is verified', async () => {
+  it('shows the catalogue immediately and asks for booking details only at checkout', async () => {
     renderPage()
-
-    expect(screen.getByText('Verify your booking first')).toBeTruthy()
-    expect(screen.queryByText('Airport pickup')).toBeNull()
-    expect(screen.queryByRole('button', { name: /Save add-on request/i })).toBeNull()
-
-    await verifyBooking()
 
     expect(await screen.findByText('Airport pickup')).toBeTruthy()
     expect(screen.getByText('Celebration setup')).toBeTruthy()
-    expect(api.verifyAddOnBooking).toHaveBeenCalledWith({
-      bookingCode: 'AH123456',
-      primaryPhone: '9876543210',
-    })
+    expect(screen.getByRole('heading', { name: 'Other requirements' })).toBeTruthy()
+    expect(screen.queryByPlaceholderText('e.g. AURA8F2K9Q')).toBeNull()
+    expect(screen.queryByText('Verify your booking')).toBeNull()
+    expect(screen.queryByRole('button', { name: /Save add-on request/i })).toBeNull()
+    expect(api.fetchAddOns).toHaveBeenCalledTimes(1)
+
+    // Continuing with nothing selected is blocked, so no booking details are requested.
+    fireEvent.click(screen.getByRole('button', { name: /Continue to checkout/i }))
+    expect(await screen.findByText(/Choose at least one add-on/i)).toBeTruthy()
+    expect(screen.queryByPlaceholderText('e.g. AURA8F2K9Q')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add one Airport pickup' }))
+    fireEvent.click(screen.getByRole('button', { name: /Continue to checkout/i }))
+
+    expect(await screen.findByText('Verify your booking')).toBeTruthy()
+    expect(screen.getByPlaceholderText('e.g. AURA8F2K9Q')).toBeTruthy()
+    expect(screen.getByPlaceholderText('10-digit mobile number')).toBeTruthy()
+  })
+
+  it('keeps selections when moving between add-ons and checkout', async () => {
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Add one Airport pickup' }))
+    expect(screen.getByText('1 selected')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Continue to checkout/i }))
+    await screen.findByText('Verify your booking')
+
+    expect(screen.getByText('Request summary')).toBeTruthy()
+    expect(screen.getAllByText('₹1,500').length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getByRole('button', { name: /Back to add-ons/i }))
+
+    expect(await screen.findByText('Choose add-ons')).toBeTruthy()
+    expect(screen.getByText('1 selected')).toBeTruthy()
+    expect(screen.getAllByText('₹1,500').length).toBeGreaterThan(0)
+    expect(screen.queryByPlaceholderText('e.g. AURA8F2K9Q')).toBeNull()
   })
 
   it('shows live totals for server-priced add-ons and extra time, then saves the verified request', async () => {
     api.fetchCheckInCheckoutSettings.mockResolvedValue(TIME_OPTIONS)
     renderPage()
-    await verifyBooking()
 
-    await screen.findByText('Airport pickup')
-    fireEvent.click(screen.getByRole('button', { name: 'Add one Airport pickup' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add one Airport pickup' }))
     fireEvent.click(screen.getByRole('button', { name: 'Add one Airport pickup' }))
     fireEvent.change(screen.getByRole('combobox', { name: /Early check-in/i }), {
       target: { value: 'early-1' },
@@ -252,6 +283,13 @@ describe('AddonsPage', () => {
     expect(screen.getByText('2 selected')).toBeTruthy()
     // Two airport pickups (₹3,000) + early check-in (₹500) + late checkout (₹750).
     expect(screen.getByText('₹4,250')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: /Continue to checkout/i }))
+    await screen.findByText('Verify your booking')
+    // Selections are still visible at checkout, with the same server-priced total.
+    expect(screen.getByText('₹4,250')).toBeTruthy()
+
+    await verifyBooking()
     expect(screen.getByTestId('payment-details')).toBeTruthy()
 
     // A priced request cannot be saved without a real UTR.
@@ -289,11 +327,15 @@ describe('AddonsPage', () => {
       })
     )
     renderPage()
-    await verifyBooking()
 
-    fireEvent.change(screen.getByLabelText('Other requirements'), {
+    fireEvent.change(await screen.findByLabelText('Other requirements'), {
       target: { value: '  Please arrange a birthday cake.  ' },
     })
+
+    expect(screen.getByText('₹0')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Continue to checkout/i }))
+    await screen.findByText('Verify your booking')
+    await verifyBooking()
 
     expect(screen.getByText('No payment due now')).toBeTruthy()
     expect(screen.queryByLabelText(/UTR number/i)).toBeNull()
@@ -359,8 +401,11 @@ describe('AddonsPage', () => {
     )
 
     renderPage('/add-ons?booking=ah123456')
+    fireEvent.click(await screen.findByRole('button', { name: 'Add one Airport pickup' }))
+    fireEvent.click(screen.getByRole('button', { name: /Continue to checkout/i }))
+
     expect(
-      (screen.getByPlaceholderText('e.g. AURA8F2K9Q') as HTMLInputElement).value
+      (await screen.findByPlaceholderText('e.g. AURA8F2K9Q') as HTMLInputElement).value
     ).toBe('AH123456')
     fireEvent.change(screen.getByPlaceholderText('10-digit mobile number'), {
       target: { value: '9876543210' },
@@ -371,7 +416,6 @@ describe('AddonsPage', () => {
     expect(api.lookupAddOnOrder).toHaveBeenCalledWith('PAY-0123456789ABCDEF', '9876543210')
     expect(screen.getByText('PAY-0123456789ABCDEF')).toBeTruthy()
     expect(screen.getByText('Payment verified')).toBeTruthy()
-    expect(screen.queryByText('Airport pickup')).toBeTruthy() // item snapshot shown above
     expect(screen.queryByRole('button', { name: /Save add-on request/i })).toBeNull()
 
     await waitFor(() =>
@@ -384,6 +428,8 @@ describe('AddonsPage', () => {
       new api.AddOnApiError(401, 'UNAUTHORIZED', 'Phone does not match.')
     )
     renderPage()
+    await goToCheckout()
+
     fireEvent.change(screen.getByPlaceholderText('e.g. AURA8F2K9Q'), {
       target: { value: 'AH123456' },
     })
@@ -396,5 +442,50 @@ describe('AddonsPage', () => {
       /phone number does not match this booking/i
     )
     expect(screen.queryByText('Aura Cozy Penthouse 1')).toBeNull()
+    expect(screen.queryByRole('button', { name: /Save add-on request/i })).toBeNull()
+  })
+
+  it('clears extra-time choices and explains when the booking already has a check-in request', async () => {
+    api.fetchCheckInCheckoutSettings.mockResolvedValue(TIME_OPTIONS)
+    api.verifyAddOnBooking.mockResolvedValue(summary({ hasCheckInRequest: true }))
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Add one Airport pickup' }))
+    fireEvent.change(screen.getByRole('combobox', { name: /Early check-in/i }), {
+      target: { value: 'early-1' },
+    })
+    expect(screen.getByText('₹2,000')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: /Continue to checkout/i }))
+    await screen.findByText('Verify your booking')
+    await verifyBooking()
+
+    expect(await screen.findByText(/request already exists for this booking/i)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: /Back to add-ons/i }))
+    await screen.findByText('Choose add-ons')
+
+    expect(screen.queryByRole('combobox', { name: /Early check-in/i })).toBeNull()
+    expect(screen.getByText(/request already exists for this booking/i)).toBeTruthy()
+    // The early check-in line was removed, leaving only the ₹1,500 add-on.
+    expect(screen.getAllByText('₹1,500').length).toBeGreaterThan(0)
+    expect(screen.queryByText('₹2,000')).toBeNull()
+  })
+
+  it('shows the eligibility message and no submission form for an ineligible booking', async () => {
+    api.verifyAddOnBooking.mockResolvedValue(
+      summary({
+        eligible: false,
+        eligibilityMessage: 'This booking is not confirmed yet.',
+      })
+    )
+    renderPage()
+    await goToCheckout()
+    await verifyBooking()
+
+    expect(await screen.findByText('This booking is not confirmed yet.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Save add-on request/i })).toBeNull()
+    expect(screen.queryByTestId('payment-details')).toBeNull()
+    expect(api.submitAddOnOrder).not.toHaveBeenCalled()
   })
 })

@@ -513,31 +513,39 @@ export function AddOnOrdersTab() {
         </p>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="card-surface rounded-panel p-4">
           <p className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-[0.14em] text-text-muted">
             <Clock size={12} /> Requests
           </p>
-          <p className="mt-1 font-display text-2xl font-bold text-text-primary">{orders.length}</p>
+          <p className="mt-1 font-display text-2xl font-bold text-text-primary">
+            {status === 'ready' ? orders.length : '—'}
+          </p>
         </div>
         <div className="card-surface rounded-panel p-4">
           <p className="text-[11px] uppercase tracking-[0.14em] text-text-muted">Payments pending</p>
-          <p className="mt-1 font-display text-2xl font-bold text-amber-300">{pendingPayments}</p>
+          <p className="mt-1 font-display text-2xl font-bold text-amber-300">
+            {status === 'ready' ? pendingPayments : '—'}
+          </p>
         </div>
         <div className="card-surface rounded-panel p-4">
           <p className="text-[11px] uppercase tracking-[0.14em] text-text-muted">Service open</p>
-          <p className="mt-1 font-display text-2xl font-bold text-cyan-300">{pendingService}</p>
+          <p className="mt-1 font-display text-2xl font-bold text-cyan-300">
+            {status === 'ready' ? pendingService : '—'}
+          </p>
         </div>
         <div className="card-surface rounded-panel p-4">
           <p className="text-[11px] uppercase tracking-[0.14em] text-text-muted">Quotation requests</p>
-          <p className="mt-1 font-display text-2xl font-bold text-purple-200">{pendingQuotes}</p>
+          <p className="mt-1 font-display text-2xl font-bold text-purple-200">
+            {status === 'ready' ? pendingQuotes : '—'}
+          </p>
         </div>
       </div>
 
       {loadError && <ErrorBanner message={loadError} />}
 
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-1 rounded-full border border-surface-300/50 p-1">
+        <div className="flex flex-wrap items-center gap-1 rounded-full border border-surface-300/50 p-1">
           {PAYMENT_FILTERS.map((value) => (
             <button
               key={value}
@@ -554,7 +562,7 @@ export function AddOnOrdersTab() {
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-1 rounded-full border border-surface-300/50 p-1">
+        <div className="flex flex-wrap items-center gap-1 rounded-full border border-surface-300/50 p-1">
           {SERVICE_FILTERS.map((value) => (
             <button
               key={value}

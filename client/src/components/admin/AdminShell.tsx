@@ -144,7 +144,7 @@ export function AdminShell({ onLoggedOut }: AdminShellProps) {
           </div>
 
           <nav
-            className="hidden min-w-0 flex-1 items-center justify-end gap-0.5 self-stretch lg:flex"
+            className="hidden min-w-0 flex-1 items-center justify-end gap-0.5 self-stretch xl:flex"
             aria-label="Admin sections"
           >
             {primaryTabs.map((tab) => (
@@ -172,7 +172,7 @@ export function AdminShell({ onLoggedOut }: AdminShellProps) {
           <button
             ref={menuButtonRef}
             type="button"
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-text-primary transition-colors hover:bg-surface-100/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-bright lg:hidden"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-text-primary transition-colors hover:bg-surface-100/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-bright xl:hidden"
             onClick={() => setMobileMenuOpen(true)}
             aria-label="Open admin menu"
             aria-expanded={mobileMenuOpen}
@@ -187,7 +187,7 @@ export function AdminShell({ onLoggedOut }: AdminShellProps) {
         <div
           ref={mobileDialogRef}
           id="admin-mobile-menu"
-          className="fixed inset-0 z-50 flex flex-col bg-surface/95 backdrop-blur-xl lg:hidden"
+          className="fixed inset-0 z-50 flex flex-col bg-surface/95 backdrop-blur-xl xl:hidden"
           role="dialog"
           aria-modal="true"
           aria-labelledby="admin-mobile-menu-title"
