@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MotionGlobalConfig } from 'framer-motion'
 import type { ReactElement } from 'react'
@@ -28,11 +28,17 @@ vi.mock('@/hooks/useReducedMotion', () => ({
   useReducedMotion: () => true,
 }))
 
+const CATEGORIES = [
+  { id: 'cat-1', name: 'Travel', sortOrder: 0 },
+  { id: 'cat-2', name: 'Comfort', sortOrder: 1 },
+]
+
 const ADD_ONS = [
   {
     id: 'a1',
     name: 'Airport pickup',
     description: 'One-way pickup from the airport.',
+    categoryId: 'cat-1',
     category: 'Travel',
     pricePaise: 150000,
     imageUrl: null,
@@ -42,12 +48,15 @@ const ADD_ONS = [
     id: 'a2',
     name: 'Extra bedding',
     description: 'One extra mattress with fresh linen.',
+    categoryId: 'cat-2',
     category: 'Comfort',
     pricePaise: 75000,
     imageUrl: null,
     maxQuantity: 4,
   },
 ]
+
+const CATALOGUE = { addOns: ADD_ONS, categories: CATEGORIES }
 
 const SETTINGS = {
   standardCheckInTime: '14:00',
@@ -71,8 +80,8 @@ afterEach(() => {
 })
 
 describe('AddOnsSection', () => {
-  it('renders the live catalogue with names, prices and an Explore Add-ons link', async () => {
-    addOnsService.fetchAddOns.mockResolvedValue(ADD_ONS)
+  it('renders the live catalogue with dynamic category filters and an Explore Add-ons link', async () => {
+    addOnsService.fetchAddOns.mockResolvedValue(CATALOGUE)
     addOnsService.fetchCheckInCheckoutSettings.mockResolvedValue(SETTINGS)
 
     renderSection(<AddOnsSection />)
@@ -81,15 +90,37 @@ describe('AddOnsSection', () => {
     expect(screen.getByText('Extra bedding')).not.toBeNull()
     expect(screen.getAllByText('₹1,500')).not.toHaveLength(0)
     expect(screen.getAllByText('₹750')).not.toHaveLength(0)
-    expect(screen.getByText('Travel')).not.toBeNull()
-    expect(screen.getByText('Comfort')).not.toBeNull()
+    expect(screen.getAllByText('Travel')).toHaveLength(2)
+    expect(screen.getAllByText('Comfort')).toHaveLength(2)
+
+    const group = screen.getByRole('group', { name: 'Filter add-ons by category' })
+    expect(group.querySelectorAll('button')).toHaveLength(3)
+    expect(screen.getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('true')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Comfort' }))
+    expect(screen.queryByText('Airport pickup')).toBeNull()
+    expect(screen.getByText('Extra bedding')).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'All' }))
+    expect(screen.getByText('Airport pickup')).not.toBeNull()
 
     const link = screen.getByRole('link', { name: /Explore Add-ons/i })
     expect(link.getAttribute('href')).toBe('/add-ons')
   })
 
+  it('hides the category filter when no categories exist and shows all active add-ons', async () => {
+    addOnsService.fetchAddOns.mockResolvedValue({ addOns: ADD_ONS, categories: [] })
+    addOnsService.fetchCheckInCheckoutSettings.mockResolvedValue(SETTINGS)
+
+    renderSection(<AddOnsSection />)
+
+    await screen.findByText('Airport pickup')
+    expect(screen.getByText('Extra bedding')).not.toBeNull()
+    expect(screen.queryByRole('group', { name: 'Filter add-ons by category' })).toBeNull()
+  })
+
   it('renders early check-in and late checkout options from settings', async () => {
-    addOnsService.fetchAddOns.mockResolvedValue(ADD_ONS)
+    addOnsService.fetchAddOns.mockResolvedValue(CATALOGUE)
     addOnsService.fetchCheckInCheckoutSettings.mockResolvedValue(SETTINGS)
 
     renderSection(<AddOnsSection />)
@@ -101,7 +132,7 @@ describe('AddOnsSection', () => {
   })
 
   it('shows an empty state when no add-ons are configured', async () => {
-    addOnsService.fetchAddOns.mockResolvedValue([])
+    addOnsService.fetchAddOns.mockResolvedValue({ addOns: [], categories: [] })
     addOnsService.fetchCheckInCheckoutSettings.mockResolvedValue(SETTINGS)
 
     renderSection(<AddOnsSection />)
@@ -122,7 +153,7 @@ describe('AddOnsSection', () => {
   })
 
   it('renders add-on cards even when settings are unavailable', async () => {
-    addOnsService.fetchAddOns.mockResolvedValue(ADD_ONS)
+    addOnsService.fetchAddOns.mockResolvedValue(CATALOGUE)
     addOnsService.fetchCheckInCheckoutSettings.mockRejectedValue(new Error('down'))
 
     renderSection(<AddOnsSection />)

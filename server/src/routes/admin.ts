@@ -81,15 +81,19 @@ import {
 import {
   adminAcceptAddOnPaymentHandler,
   adminAcceptAddOnQuotePaymentHandler,
+  adminCreateAddOnCategoryHandler,
   adminCreateAddOnHandler,
+  adminDeleteAddOnCategoryHandler,
   adminDeleteAddOnHandler,
   adminDeleteAddOnImageHandler,
+  adminListAddOnCategoriesHandler,
   adminListAddOnOrdersHandler,
   adminListAddOnsHandler,
   adminQuoteAddOnOrderHandler,
   adminRejectAddOnPaymentHandler,
   adminRejectAddOnQuotePaymentHandler,
   adminReorderAddOnsHandler,
+  adminUpdateAddOnCategoryHandler,
   adminUpdateAddOnHandler,
   adminUpdateAddOnServiceHandler,
   adminUploadAddOnImageHandler,
@@ -306,6 +310,13 @@ router.delete(
   auth,
   adminDeleteCheckInCheckoutOptionHandler
 )
+
+// Dynamic add-on categories. Registered before /add-ons/:id so category ids
+// never collide with add-on id routes.
+router.get('/add-ons/categories', auth, adminListAddOnCategoriesHandler)
+router.post('/add-ons/categories', requireCsrfHeader, auth, adminCreateAddOnCategoryHandler)
+router.patch('/add-ons/categories/:id', requireCsrfHeader, auth, adminUpdateAddOnCategoryHandler)
+router.delete('/add-ons/categories/:id', requireCsrfHeader, auth, adminDeleteAddOnCategoryHandler)
 
 // Dynamic add-on catalogue. Every mutation needs the admin session + CSRF
 // header; image upload reuses the shared multer middleware and Vercel Blob

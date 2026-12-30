@@ -1,20 +1,18 @@
 import { API_BASE_URL } from '@/config/api'
 import type {
-  AddOnBookingSummary,
-  AddOnInfo,
+  AddOnCatalogue,
   AddOnOrderLookupResult,
   AddOnOrderInfo,
   AddOnOrderSubmitPayload,
   AddOnSubmissionResult,
-  AddOnVerifyPayload,
 } from '@/types'
 
 /**
  * Public Add-ons API client.
  *
- * The catalogue and every price come from the server; the browser never sends a
- * price or a trusted total. Submitting requires the Booking ID plus the primary
- * contact phone, which the server checks before reading any booking data.
+ * The catalogue, categories and every price come from the server; the browser
+ * never sends a price or a trusted total. Submitting requires only the
+ * customer's name and phone — no Booking ID or booking verification.
  */
 
 const ENDPOINT = `${API_BASE_URL}/api/add-ons`
@@ -65,19 +63,10 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   return unwrap<T>(response)
 }
 
-/** Active catalogue only, ordered by the admin-configured display order. */
-export async function fetchAddOns(): Promise<AddOnInfo[]> {
+/** Active catalogue and categories, ordered by admin-configured display order. */
+export async function fetchAddOns(): Promise<AddOnCatalogue> {
   const response = await fetch(ENDPOINT)
-  const body = await unwrap<{ addOns: AddOnInfo[] }>(response)
-  return body.addOns
-}
-
-/** Mandatory ownership check before any add-on can be chosen. */
-export async function verifyAddOnBooking(
-  payload: AddOnVerifyPayload
-): Promise<AddOnBookingSummary> {
-  const body = await post<{ booking: AddOnBookingSummary }>('/verify', payload)
-  return body.booking
+  return unwrap<AddOnCatalogue>(response)
 }
 
 /** Submit the request; the server recalculates all totals and returns the saved order. */
@@ -87,36 +76,36 @@ export async function submitAddOnOrder(
   return post<AddOnSubmissionResult>('/orders', payload)
 }
 
-/** Reload a saved request for the verified booking owner. */
+/** Reload a saved request after verifying the customer's phone. */
 export async function lookupAddOnOrder(
   reference: string,
-  primaryPhone: string
+  phone: string
 ): Promise<AddOnOrderLookupResult> {
   return post<AddOnOrderLookupResult>(
     `/orders/${encodeURIComponent(reference)}/lookup`,
-    { primaryPhone }
+    { phone }
   )
 }
 
 export async function acceptAddOnQuote(
   reference: string,
-  primaryPhone: string
+  phone: string
 ): Promise<AddOnOrderInfo> {
   const body = await post<{ order: AddOnOrderInfo }>(
     `/orders/${encodeURIComponent(reference)}/quote/accept`,
-    { primaryPhone }
+    { phone }
   )
   return body.order
 }
 
 export async function submitAddOnQuotePayment(
   reference: string,
-  primaryPhone: string,
+  phone: string,
   utr: string
 ): Promise<AddOnOrderInfo> {
   const body = await post<{ order: AddOnOrderInfo }>(
     `/orders/${encodeURIComponent(reference)}/quote/payment`,
-    { primaryPhone, utr }
+    { phone, utr }
   )
   return body.order
 }

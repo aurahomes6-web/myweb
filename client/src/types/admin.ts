@@ -628,10 +628,22 @@ export interface AdminSettlementInput {
 
 // ── dynamic Add-ons ─────────────────────────────────────────────────────────
 
+export interface AdminAddOnCategory {
+  id: string
+  name: string
+  sortOrder: number
+}
+
+export interface AdminAddOnCategoryPayload {
+  name: string
+  sortOrder?: number
+}
+
 export interface AdminAddOn {
   id: string
   name: string
   description: string
+  categoryId: string | null
   category: string | null
   pricePaise: number
   imageUrl: string | null
@@ -647,7 +659,7 @@ export interface AdminAddOn {
 export interface AdminAddOnCreatePayload {
   name: string
   description: string
-  category: string | null
+  categoryId: string | null
   pricePaise: number
   isActive: boolean
   maxQuantity: number | null
@@ -656,7 +668,7 @@ export interface AdminAddOnCreatePayload {
 export interface AdminAddOnUpdatePayload {
   name?: string
   description?: string
-  category?: string | null
+  categoryId?: string | null
   pricePaise?: number
   isActive?: boolean
   maxQuantity?: number | null
@@ -691,15 +703,18 @@ export interface AdminAddOnOrderItem {
   sourceOptionId: string | null
 }
 
-/** Admin-only add-on order view. The UTRs are never exposed publicly. */
+/** Admin-only add-on order view. Phone and UTRs are never exposed publicly. */
 export interface AdminAddOnOrder {
   id: string
   reference: string
-  bookingCode: string
-  propertyName: string
-  checkIn: string
-  checkOut: string
+  bookingCode: string | null
+  propertyName: string | null
+  checkIn: string | null
+  checkOut: string | null
+  customerName: string
   guestName: string | null
+  standalone: boolean
+  phone: string
   items: AdminAddOnOrderItem[]
   itemsTotalPaise: number
   quoteAmountPaise: number

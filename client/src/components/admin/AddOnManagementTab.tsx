@@ -14,19 +14,28 @@ import {
   X,
 } from 'lucide-react'
 import Button from '@/components/ui/Button'
-import { ErrorBanner, Field, TextArea, TextInput } from '@/components/admin/AdminFormControls'
+import { ErrorBanner, Field, Select, TextArea, TextInput } from '@/components/admin/AdminFormControls'
 import { formatINR, formatINRWithoutSymbol, parseINRToPaise } from '@/lib/money'
 import {
   AdminApiError,
   createAdminAddOn,
+  createAdminAddOnCategory,
   deleteAdminAddOn,
+  deleteAdminAddOnCategory,
+  fetchAdminAddOnCategories,
   fetchAdminAddOns,
   reorderAdminAddOns,
   resetAdminAddOnImage,
   updateAdminAddOn,
+  updateAdminAddOnCategory,
   uploadAdminAddOnImage,
 } from '@/services/admin'
-import type { AdminAddOn, AdminAddOnCreatePayload } from '@/types/admin'
+import type {
+  AdminAddOn,
+  AdminAddOnCategory,
+  AdminAddOnCreatePayload,
+  AdminAddOnUpdatePayload,
+} from '@/types/admin'
 import { cn } from '@/lib/cn'
 
 function errorMessage(error: unknown): string {
@@ -51,10 +60,13 @@ function priceInputValue(paise: number): string {
   return formatINRWithoutSymbol(paise).replace(/,/g, '')
 }
 
+const LEGACY_CATEGORY = '__legacy__'
+
 interface FormState {
   name: string
   description: string
-  category: string
+  categorySelection: string
+  legacyCategory: string | null
   price: string
   maxQuantity: string
   isActive: boolean
@@ -63,24 +75,32 @@ interface FormState {
 const EMPTY_FORM: FormState = {
   name: '',
   description: '',
-  category: '',
+  categorySelection: '',
+  legacyCategory: null,
   price: '',
   maxQuantity: '',
   isActive: true,
 }
 
 function formFromAddOn(addOn: AdminAddOn): FormState {
+  const legacyCategory =
+    addOn.categoryId === null && addOn.category ? addOn.category : null
   return {
     name: addOn.name,
     description: addOn.description,
-    category: addOn.category ?? '',
+    categorySelection: addOn.categoryId ?? (legacyCategory ? LEGACY_CATEGORY : ''),
+    legacyCategory,
     price: priceInputValue(addOn.pricePaise),
     maxQuantity: addOn.maxQuantity == null ? '' : String(addOn.maxQuantity),
     isActive: addOn.isActive,
   }
 }
 
-function buildPayload(form: FormState): { ok: true; value: AdminAddOnCreatePayload } | { ok: false; message: string } {
+type AddOnPayloadResult =
+  | { ok: true; create: AdminAddOnCreatePayload; update: AdminAddOnUpdatePayload }
+  | { ok: false; message: string }
+
+function buildPayload(form: FormState): AddOnPayloadResult {
   const name = form.name.trim()
   if (!name) return { ok: false, message: 'Enter an add-on name.' }
   const pricePaise = parseINRToPaise(form.price)
@@ -94,21 +114,29 @@ function buildPayload(form: FormState): { ok: true; value: AdminAddOnCreatePaylo
     }
     maxQuantity = parsed
   }
-  return {
-    ok: true,
-    value: {
-      name,
-      description: form.description.trim(),
-      category: form.category.trim() || null,
-      pricePaise,
-      isActive: form.isActive,
-      maxQuantity,
-    },
+  const base = {
+    name,
+    description: form.description.trim(),
+    pricePaise,
+    isActive: form.isActive,
+    maxQuantity,
   }
+  const categoryId =
+    form.categorySelection === LEGACY_CATEGORY ? null : form.categorySelection || null
+  const update: AdminAddOnUpdatePayload =
+    form.categorySelection === LEGACY_CATEGORY ? base : { ...base, categoryId }
+  return { ok: true, create: { ...base, categoryId }, update }
+}
+
+function sortCategories(categories: AdminAddOnCategory[]): AdminAddOnCategory[] {
+  return [...categories].sort(
+    (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)
+  )
 }
 
 export function AddOnManagementTab() {
   const [addOns, setAddOns] = useState<AdminAddOn[]>([])
+  const [categories, setCategories] = useState<AdminAddOnCategory[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [loadError, setLoadError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -122,12 +150,19 @@ export function AddOnManagementTab() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [imageTargetId, setImageTargetId] = useState<string | null>(null)
 
+  const [categoryFormOpen, setCategoryFormOpen] = useState(false)
+  const [categoryEditingId, setCategoryEditingId] = useState<string | null>(null)
+  const [categoryName, setCategoryName] = useState('')
+  const [categorySaving, setCategorySaving] = useState(false)
+  const [categoryBusyId, setCategoryBusyId] = useState<string | null>(null)
+
   useEffect(() => {
     let active = true
-    fetchAdminAddOns()
-      .then((items) => {
+    Promise.all([fetchAdminAddOns(), fetchAdminAddOnCategories()])
+      .then(([items, categoryItems]) => {
         if (!active) return
         setAddOns(items)
+        setCategories(sortCategories(categoryItems))
         setStatus('ready')
       })
       .catch((error) => {
@@ -179,11 +214,11 @@ export function AddOnManagementTab() {
     setNotice(null)
     try {
       if (editing) {
-        const updated = await updateAdminAddOn(editing.id, payload.value)
+        const updated = await updateAdminAddOn(editing.id, payload.update)
         setAddOns((previous) => previous.map((item) => (item.id === updated.id ? updated : item)))
         setNotice(`Updated “${updated.name}”.`)
       } else {
-        const created = await createAdminAddOn(payload.value)
+        const created = await createAdminAddOn(payload.create)
         setAddOns((previous) => [...previous, created])
         setNotice(`Added “${created.name}” to the catalogue.`)
       }
@@ -192,6 +227,98 @@ export function AddOnManagementTab() {
       setActionError(errorMessage(error))
     } finally {
       setSaving(false)
+    }
+  }
+
+  function openCategoryCreate() {
+    setCategoryEditingId(null)
+    setCategoryName('')
+    setCategoryFormOpen(true)
+    setActionError(null)
+    setNotice(null)
+  }
+
+  function openCategoryEdit(category: AdminAddOnCategory) {
+    setCategoryEditingId(category.id)
+    setCategoryName(category.name)
+    setCategoryFormOpen(true)
+    setActionError(null)
+    setNotice(null)
+  }
+
+  function closeCategoryForm() {
+    setCategoryFormOpen(false)
+    setCategoryEditingId(null)
+    setCategoryName('')
+  }
+
+  async function handleCategorySubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const name = categoryName.trim()
+    if (!name) {
+      setActionError('Enter a category name.')
+      return
+    }
+    setCategorySaving(true)
+    setActionError(null)
+    setNotice(null)
+    try {
+      if (categoryEditingId) {
+        const updated = await updateAdminAddOnCategory(categoryEditingId, { name })
+        setCategories((previous) =>
+          sortCategories(previous.map((item) => (item.id === updated.id ? updated : item)))
+        )
+        setAddOns((previous) =>
+          previous.map((item) =>
+            item.categoryId === updated.id ? { ...item, category: updated.name } : item
+          )
+        )
+        setNotice(`Renamed category to “${updated.name}”.`)
+      } else {
+        const created = await createAdminAddOnCategory({ name })
+        setCategories((previous) => sortCategories([...previous, created]))
+        setNotice(`Added category “${created.name}”.`)
+      }
+      closeCategoryForm()
+    } catch (error) {
+      setActionError(errorMessage(error))
+    } finally {
+      setCategorySaving(false)
+    }
+  }
+
+  async function handleCategoryDelete(category: AdminAddOnCategory) {
+    if (
+      !window.confirm(
+        `Delete category “${category.name}”? Its add-ons will move to Uncategorized and remain in the catalogue.`
+      )
+    ) {
+      return
+    }
+    setCategoryBusyId(category.id)
+    setActionError(null)
+    setNotice(null)
+    try {
+      const result = await deleteAdminAddOnCategory(category.id)
+      const [nextAddOns, nextCategories] = await Promise.all([
+        fetchAdminAddOns(),
+        fetchAdminAddOnCategories(),
+      ])
+      setAddOns(nextAddOns)
+      setCategories(sortCategories(nextCategories))
+      if (formOpen && form.categorySelection === category.id) {
+        setForm((current) => ({ ...current, categorySelection: '' }))
+      }
+      setNotice(
+        result.reassignedCount > 0
+          ? `Deleted “${category.name}”. ${result.reassignedCount} add-on(s) moved to Uncategorized.`
+          : `Deleted “${category.name}”.`
+      )
+      closeCategoryForm()
+    } catch (error) {
+      setActionError(errorMessage(error))
+    } finally {
+      setCategoryBusyId(null)
     }
   }
 
@@ -322,6 +449,88 @@ export function AddOnManagementTab() {
       )}
       {status === 'error' && <ErrorBanner message={loadError ?? 'Failed to load add-ons.'} />}
 
+      <section className="card-surface flex flex-col gap-4 rounded-panel p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-cyan-bright">
+              Categories
+            </p>
+            <h2 className="mt-1 font-display text-lg font-bold text-text-primary">
+              CATEGORY MANAGEMENT
+            </h2>
+            <p className="mt-1 text-xs text-text-muted">
+              Categories drive the public Add-ons filters. Deleting a category keeps its add-ons
+              and moves them to Uncategorized.
+            </p>
+          </div>
+          <Button type="button" variant="ghost" onClick={openCategoryCreate} disabled={categorySaving}>
+            <Plus size={14} /> Add category
+          </Button>
+        </div>
+
+        {categoryFormOpen && (
+          <form
+            onSubmit={(event) => void handleCategorySubmit(event)}
+            className="flex flex-wrap items-end gap-3 rounded-2xl border border-surface-300/50 bg-surface-100/40 p-4"
+          >
+            <Field label={categoryEditingId ? 'Rename category' : 'New category'} className="min-w-[14rem] flex-1">
+              <TextInput
+                value={categoryName}
+                onChange={(event) => setCategoryName(event.target.value)}
+                maxLength={60}
+                placeholder="e.g. Electronics, Gadgets, Decorations"
+                required
+              />
+            </Field>
+            <Button type="submit" disabled={categorySaving}>
+              {categorySaving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+              {categoryEditingId ? 'Save name' : 'Create category'}
+            </Button>
+            <Button type="button" variant="ghost" onClick={closeCategoryForm} disabled={categorySaving}>
+              Cancel
+            </Button>
+          </form>
+        )}
+
+        {categories.length === 0 ? (
+          <p className="text-xs text-text-muted">
+            No categories yet. Add one to show category filters on the public Add-ons page.
+          </p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {categories.map((category) => {
+              const busy = categoryBusyId === category.id
+              return (
+                <div
+                  key={category.id}
+                  className="inline-flex items-center gap-1 rounded-full border border-surface-300/60 bg-surface-100/40 py-1 pl-3 pr-1 text-xs text-text-primary"
+                >
+                  <span className="font-semibold">{category.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => openCategoryEdit(category)}
+                    disabled={busy || categorySaving}
+                    aria-label={`Edit category ${category.name}`}
+                    className="grid h-6 w-6 place-items-center rounded-full text-text-muted transition-colors hover:bg-surface-100/60 hover:text-cyan-bright disabled:opacity-50"
+                  >
+                    <Pencil size={11} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleCategoryDelete(category)}
+                    disabled={busy || categorySaving}
+                    aria-label={`Delete category ${category.name}`}
+                    className="grid h-6 w-6 place-items-center rounded-full text-text-muted transition-colors hover:bg-rose-400/10 hover:text-rose-300 disabled:opacity-50"
+                  >
+                    {busy ? <Loader2 size={11} className="animate-spin" /> : <Trash2 size={11} />}
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </section>
+
       {formOpen && (
         <form onSubmit={handleSubmit} className="card-surface flex flex-col gap-4 rounded-panel p-5 sm:p-6">
           <div className="flex items-center justify-between gap-3">
@@ -348,13 +557,25 @@ export function AddOnManagementTab() {
                 required
               />
             </Field>
-            <Field label="Category (optional)" hint="Shown as a badge on the catalogue card.">
-              <TextInput
-                value={form.category}
-                onChange={(event) => setForm((current) => ({ ...current, category: event.target.value }))}
-                maxLength={60}
-                placeholder="e.g. Transport"
-              />
+            <Field label="Category (optional)" hint="Shown as a badge and used for public category filters.">
+              <Select
+                value={form.categorySelection}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, categorySelection: event.target.value }))
+                }
+              >
+                <option value="">Uncategorized</option>
+                {form.legacyCategory && (
+                  <option value={LEGACY_CATEGORY}>
+                    Keep existing: {form.legacyCategory}
+                  </option>
+                )}
+                {categories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </Select>
             </Field>
             <Field label="Fixed price (₹)" hint="Saved as integer paise. Server recalculates all totals.">
               <TextInput

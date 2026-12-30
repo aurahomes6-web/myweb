@@ -1,13 +1,14 @@
 import type { NextFunction, Request, Response } from 'express'
 import type { PrismaClient } from '../generated/prisma/client.js'
 import {
+  parseAddOnCategoryCreate,
+  parseAddOnCategoryUpdate,
   parseAddOnCreate,
   parseAddOnOrder,
   parseAddOnQuoteAccept,
   parseAddOnQuotePayment,
   parseAddOnReorder,
   parseAddOnUpdate,
-  parseAddOnVerify,
   parseAdminAddOnDecision,
   parseAdminAddOnQuote,
   parseAdminAddOnService,
@@ -21,11 +22,14 @@ import {
   acceptAddOnQuotePayment,
   AddOnError,
   createAddOn,
+  createAddOnCategory,
   deleteAddOn,
+  deleteAddOnCategory,
   getPublicAddOnOrder,
+  listAdminAddOnCategories,
   listAdminAddOnOrders,
   listAdminAddOns,
-  listPublicAddOns,
+  listPublicAddOnCatalogue,
   quoteAddOnOrder,
   rejectAddOnPayment,
   rejectAddOnQuotePayment,
@@ -34,13 +38,13 @@ import {
   submitAddOnOrder,
   submitAddOnQuotePayment,
   updateAddOn,
+  updateAddOnCategory,
   updateAddOnServiceStatus,
   uploadAddOnImage,
-  verifyAddOnBooking,
 } from '../services/addOnService.js'
 
 /**
- * Public catalogue + post-booking add-on requests, plus admin catalogue and
+ * Public catalogue + standalone add-on requests, plus admin catalogue and
  * order fulfilment. Admin routes are mounted behind the existing session +
  * CSRF middleware in routes/admin.ts. Every handler is a factory so tests can
  * inject a fake Prisma client (and storage for image endpoints).
@@ -78,27 +82,11 @@ function param(req: Request, key: string): string {
 export function makeListAddOnsHandler(client?: PrismaClient) {
   return wrap(async (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store')
-    res.json({ addOns: await listPublicAddOns(client ?? prisma) })
+    res.json(await listPublicAddOnCatalogue(client ?? prisma))
   })
 }
 
 export const listAddOnsHandler = makeListAddOnsHandler()
-
-export function makeVerifyAddOnBookingHandler(client?: PrismaClient) {
-  return wrap(async (req: Request, res: Response) => {
-    const parsed = parseAddOnVerify(req.body)
-    if (!parsed.ok) return void validationError(res, parsed.issues)
-    res.json({
-      booking: await verifyAddOnBooking(
-        client ?? prisma,
-        parsed.value.bookingCode,
-        parsed.value.primaryPhone
-      ),
-    })
-  })
-}
-
-export const verifyAddOnBookingHandler = makeVerifyAddOnBookingHandler()
 
 export function makeSubmitAddOnOrderHandler(client?: PrismaClient) {
   return wrap(async (req: Request, res: Response) => {
@@ -118,7 +106,7 @@ export function makeLookupAddOnOrderHandler(client?: PrismaClient) {
       await getPublicAddOnOrder(
         client ?? prisma,
         param(req, 'reference'),
-        parsed.value.primaryPhone
+        parsed.value.phone
       )
     )
   })
@@ -133,7 +121,7 @@ export function makeAcceptAddOnQuoteHandler(client?: PrismaClient) {
     const order = await acceptAddOnQuote(
       client ?? prisma,
       param(req, 'reference'),
-      parsed.value.primaryPhone
+      parsed.value.phone
     )
     res.json({ order })
   })
@@ -148,7 +136,7 @@ export function makeSubmitAddOnQuotePaymentHandler(client?: PrismaClient) {
     const order = await submitAddOnQuotePayment(
       client ?? prisma,
       param(req, 'reference'),
-      parsed.value.primaryPhone,
+      parsed.value.phone,
       parsed.value.utr
     )
     res.json({ order })
@@ -158,6 +146,44 @@ export function makeSubmitAddOnQuotePaymentHandler(client?: PrismaClient) {
 export const submitAddOnQuotePaymentHandler = makeSubmitAddOnQuotePaymentHandler()
 
 // ── admin catalogue ─────────────────────────────────────────────────────────
+
+export function makeAdminListAddOnCategoriesHandler(client?: PrismaClient) {
+  return wrap(async (_req: Request, res: Response) => {
+    res.json({ categories: await listAdminAddOnCategories(client ?? prisma) })
+  })
+}
+
+export const adminListAddOnCategoriesHandler = makeAdminListAddOnCategoriesHandler()
+
+export function makeAdminCreateAddOnCategoryHandler(client?: PrismaClient) {
+  return wrap(async (req: Request, res: Response) => {
+    const parsed = parseAddOnCategoryCreate(req.body)
+    if (!parsed.ok) return void validationError(res, parsed.issues)
+    res.status(201).json({ category: await createAddOnCategory(client ?? prisma, parsed.value) })
+  })
+}
+
+export const adminCreateAddOnCategoryHandler = makeAdminCreateAddOnCategoryHandler()
+
+export function makeAdminUpdateAddOnCategoryHandler(client?: PrismaClient) {
+  return wrap(async (req: Request, res: Response) => {
+    const parsed = parseAddOnCategoryUpdate(req.body)
+    if (!parsed.ok) return void validationError(res, parsed.issues)
+    res.json({
+      category: await updateAddOnCategory(client ?? prisma, param(req, 'id'), parsed.value),
+    })
+  })
+}
+
+export const adminUpdateAddOnCategoryHandler = makeAdminUpdateAddOnCategoryHandler()
+
+export function makeAdminDeleteAddOnCategoryHandler(client?: PrismaClient) {
+  return wrap(async (req: Request, res: Response) => {
+    res.json(await deleteAddOnCategory(client ?? prisma, param(req, 'id')))
+  })
+}
+
+export const adminDeleteAddOnCategoryHandler = makeAdminDeleteAddOnCategoryHandler()
 
 export function makeAdminListAddOnsHandler(client?: PrismaClient) {
   return wrap(async (_req: Request, res: Response) => {

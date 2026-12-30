@@ -237,7 +237,7 @@ export interface CheckInCheckoutRequestResult {
   recipient: string | null
 }
 
-// ── Add-ons (dynamic catalogue + post-booking requests) ─────────────────────
+// ── Add-ons (dynamic catalogue + standalone requests) ───────────────────────
 
 export type AddOnPaymentStatusValue = 'PENDING' | 'ACCEPTED' | 'REJECTED'
 export type AddOnServiceStatusValue =
@@ -254,46 +254,30 @@ export type AddOnQuoteStatusValue =
   | 'REJECTED'
 export type AddOnItemKindValue = 'CATALOGUE' | 'EARLY_CHECK_IN' | 'LATE_CHECKOUT'
 
+/** Admin-managed category used to filter the public Add-ons catalogue. */
+export interface AddOnCategoryInfo {
+  id: string
+  name: string
+  sortOrder: number
+}
+
+/** Active catalogue and its categories from GET /api/add-ons. */
+export interface AddOnCatalogue {
+  addOns: AddOnInfo[]
+  categories: AddOnCategoryInfo[]
+}
+
 /** One active catalogue row from GET /api/add-ons (server-authoritative price). */
 export interface AddOnInfo {
   id: string
   name: string
   description: string
+  categoryId: string | null
   category: string | null
   /** Integer paise. */
   pricePaise: number
   imageUrl: string | null
   maxQuantity: number | null
-}
-
-export interface AddOnExistingOrderSummary {
-  reference: string
-  paymentStatus: AddOnPaymentStatusValue
-  serviceStatus: AddOnServiceStatusValue
-  quoteStatus: AddOnQuoteStatusValue
-  quoteAmountPaise: number
-  quoteMessage: string | null
-  quotePaymentStatus: AddOnPaymentStatusValue | null
-  itemsTotalPaise: number
-  totalPaise: number
-  requiresQuotation: boolean
-  createdAt: string
-}
-
-/** Safe booking summary returned only after Booking ID + primary phone verify. */
-export interface AddOnBookingSummary {
-  code: string
-  propertyName: string
-  checkIn: string
-  checkOut: string
-  nights: number
-  guestCount: number
-  primaryPhoneMasked: string
-  eligible: boolean
-  eligibilityMessage: string | null
-  hasCheckInRequest: boolean
-  hasExistingOrder: boolean
-  existingOrder: AddOnExistingOrderSummary | null
 }
 
 export interface AddOnOrderItemInfo {
@@ -313,11 +297,14 @@ export interface AddOnOrderItemInfo {
 export interface AddOnOrderInfo {
   id: string
   reference: string
-  bookingCode: string
-  propertyName: string
-  checkIn: string
-  checkOut: string
+  /** Null for standalone orders. */
+  bookingCode: string | null
+  propertyName: string | null
+  checkIn: string | null
+  checkOut: string | null
+  customerName: string
   guestName: string | null
+  standalone: boolean
   items: AddOnOrderItemInfo[]
   itemsTotalPaise: number
   quoteAmountPaise: number
@@ -349,17 +336,14 @@ export interface AddOnOrderInfo {
   updatedAt: string
 }
 
-export interface AddOnVerifyPayload {
-  bookingCode: string
-  primaryPhone: string
-}
-
 export interface AddOnOrderItemPayload {
   addOnId: string
   quantity: number
 }
 
-export interface AddOnOrderSubmitPayload extends AddOnVerifyPayload {
+export interface AddOnOrderSubmitPayload {
+  customerName: string
+  phone: string
   items: AddOnOrderItemPayload[]
   earlyCheckInOptionId: string | null
   lateCheckoutOptionId: string | null

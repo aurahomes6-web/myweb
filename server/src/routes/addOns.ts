@@ -5,27 +5,23 @@ import {
   lookupAddOnOrderHandler,
   submitAddOnOrderHandler,
   submitAddOnQuotePaymentHandler,
-  verifyAddOnBookingHandler,
 } from '../controllers/addOnController.js'
 
 const router = Router()
 
-// Dynamic, admin-managed catalogue. Inactive/archived items never appear here.
+// Dynamic, admin-managed catalogue and its categories. Inactive/archived items
+// never appear here. No Booking ID or booking verification is required.
 router.get('/', listAddOnsHandler)
 
-// Mandatory booking ownership check before any request can be submitted.
-router.post('/verify', verifyAddOnBookingHandler)
-
-// Submit a request. Prices, durations, totals and the payment reference are all
-// recomputed server-side from PostgreSQL; the response includes the saved order
-// and the WhatsApp message composed from that saved data.
+// Submit a standalone request. Prices, durations, totals and the payment
+// reference are all recomputed server-side from PostgreSQL; the response
+// includes the saved order and the WhatsApp message composed from that data.
 router.post('/orders', submitAddOnOrderHandler)
 
-// Reload a saved request (booking code ownership verified via primary phone).
+// Reload a saved request (ownership verified via the customer's phone).
 router.post('/orders/:reference/lookup', lookupAddOnOrderHandler)
 
-// Quotation lifecycle for custom requirements (safe to expose: protected by
-// the booking's primary phone, which is not stored on the client).
+// Quotation lifecycle for custom requirements (protected by customer phone).
 router.post('/orders/:reference/quote/accept', acceptAddOnQuoteHandler)
 router.post('/orders/:reference/quote/payment', submitAddOnQuotePaymentHandler)
 

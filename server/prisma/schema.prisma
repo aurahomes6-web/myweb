@@ -587,17 +587,36 @@ model CheckInCheckoutRequest {
 
 // ── Add-ons ─────────────────────────────────────────────────────────────────
 //
-// Add-ons are entirely admin-managed. A customer selects active catalogue items
-// (or the existing early check-in / late checkout options) after verifying their
-// booking. Prices are always re-read from the database and snapshotted onto the
-// order, so later catalogue edits never rewrite history. Add-on payments are
-// tracked on the order and never touch the normal booking payment fields.
+// Add-ons are entirely admin-managed. Any customer selects active catalogue
+// items (or the existing early check-in / late checkout options) and provides
+// only their name and phone — no Booking ID or booking verification is needed.
+// Prices are always re-read from the database and snapshotted onto the order, so
+// later catalogue edits never rewrite history. Add-on payments are tracked on
+// the order and never touch the normal booking payment fields. Early check-in
+// and late checkout are always subject to manual admin approval and never
+// modify an existing booking automatically.
+
+/// An admin-defined category used to group add-ons in the public catalogue.
+model AddOnCategory {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  addOns    AddOn[]
+
+  @@index([sortOrder])
+}
 
 /// A single admin-defined add-on shown in the customer catalogue.
 model AddOn {
   id           String   @id @default(cuid())
   name         String
   description  String   @default("")
+  /// Admin-managed category. Null means Uncategorized.
+  categoryId   String?
+  /// Denormalized category label synced with `categoryId` on assign/rename.
+  /// Kept for historical snapshots and legacy free-text categories.
   category     String?
   /// Integer paise (₹500 → 50000).
   pricePaise   Int
@@ -613,26 +632,34 @@ model AddOn {
   deletedAt    DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+  categoryRef  AddOnCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   orderItems   AddOnOrderItem[]
 
   @@index([isActive, sortOrder])
   @@index([deletedAt])
+  @@index([categoryId])
 }
 
-/// One add-on request per booking (unique bookingId prevents duplicate sends).
-/// The booking code/property/dates/phone are snapshotted so the order and its
-/// WhatsApp message never depend on later booking edits. Item prices are
-/// snapshotted on AddOnOrderItem; the order keeps the server-recalculated total.
+/// One standalone add-on request. `bookingId` and the booking snapshot fields
+/// are nullable so orders can be placed without any website booking (including
+/// by Airbnb guests); historical booking-linked orders keep their snapshots.
+/// Unique `bookingId` still prevents duplicate requests for a known booking.
+/// Item prices are snapshotted on AddOnOrderItem and the order keeps the
+/// server-recalculated total.
 model AddOnOrder {
   id                String             @id @default(cuid())
   /// Human-readable payment/reference id (`PAY-…`). Unique and unguessable.
   reference         String             @unique
-  bookingId         String             @unique
-  bookingCode       String
+  bookingId         String?            @unique
+  bookingCode       String?
+  /// Customer contact phone, normalized to 10 digits.
   primaryPhone      String
-  propertyName      String
-  checkIn           DateTime           @db.Date
-  checkOut          DateTime           @db.Date
+  /// Mandatory customer name supplied at checkout.
+  customerName      String
+  propertyName      String?
+  checkIn           DateTime?          @db.Date
+  checkOut          DateTime?          @db.Date
+  /// Legacy guest name snapshot on historical booking-linked orders.
   guestName         String?
   /// Sum of the snapshot item line totals, in paise.
   itemsTotalPaise   Int                @default(0)
@@ -671,7 +698,7 @@ model AddOnOrder {
   whatsAppMessage   String?
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
-  booking           Booking            @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  booking           Booking?           @relation(fields: [bookingId], references: [id], onDelete: SetNull)
   items             AddOnOrderItem[]
 
   @@index([paymentStatus])

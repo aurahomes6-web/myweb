@@ -5,8 +5,11 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { PrismaClient } from '../src/generated/prisma/client.js'
 import {
+  parseAddOnCategoryCreate,
+  parseAddOnCategoryUpdate,
   parseAddOnCreate,
   parseAddOnOrder,
+  parseAddOnQuoteAccept,
   parseAddOnQuotePayment,
   parseAddOnReorder,
   parseAddOnUpdate,
@@ -20,11 +23,14 @@ import {
   acceptAddOnQuotePayment,
   buildAddOnWhatsAppMessage,
   createAddOn,
+  createAddOnCategory,
   deleteAddOn,
+  deleteAddOnCategory,
   getPublicAddOnOrder,
+  listAdminAddOnCategories,
   listAdminAddOnOrders,
   listAdminAddOns,
-  listPublicAddOns,
+  listPublicAddOnCatalogue,
   quoteAddOnOrder,
   rejectAddOnPayment,
   rejectAddOnQuotePayment,
@@ -33,8 +39,8 @@ import {
   submitAddOnOrder,
   submitAddOnQuotePayment,
   updateAddOn,
+  updateAddOnCategory,
   updateAddOnServiceStatus,
-  verifyAddOnBooking,
 } from '../src/services/addOnService.js'
 
 process.env.DATABASE_URL ??= 'postgresql://test:test@127.0.0.1:5432/aura_homes_test'
@@ -42,20 +48,6 @@ process.env.AURA_WHATSAPP_NUMBER = '+91 90000 11111'
 process.env.NODE_ENV = 'development'
 
 // ── in-memory Prisma stand-in ───────────────────────────────────────────────
-
-function matches(where: Record<string, any> | undefined, row: Record<string, any>): boolean {
-  if (!where) return true
-  return Object.entries(where).every(([key, condition]) => {
-    const value = row[key]
-    if (condition !== null && typeof condition === 'object' && !(condition instanceof Date)) {
-      if ('in' in condition) return (condition.in as unknown[]).includes(value)
-      if ('not' in condition) return value !== condition.not
-      return true
-    }
-    if (condition === null) return value === null || value === undefined
-    return value === condition
-  })
-}
 
 function sortRows(rows: any[], orderBy: any): any[] {
   if (!orderBy) return [...rows]
@@ -91,8 +83,8 @@ const DEFAULT_SETTINGS = {
 
 class FakeDb {
   addOns: any[] = []
+  categories: any[] = []
   orders: any[] = []
-  bookings: any[] = []
   checkInRequests: any[] = []
   options: any[] = []
   settings: any | null = null
@@ -100,6 +92,43 @@ class FakeDb {
 
   private stamp(): Date {
     return new Date(`2026-06-${String(this.nextId).padStart(2, '0')}T00:00:00.000Z`)
+  }
+
+  private matches(where: Record<string, any> | undefined, row: Record<string, any>): boolean {
+    if (!where) return true
+    return Object.entries(where).every(([key, condition]) => {
+      const value = row[key]
+      if (key === 'addOns' && condition?.some) {
+        return this.addOns.some(
+          (addOn) => addOn.categoryId === row.id && this.matches(condition.some, addOn)
+        )
+      }
+      if (
+        condition !== null &&
+        typeof condition === 'object' &&
+        !(condition instanceof Date)
+      ) {
+        if ('in' in condition) return (condition.in as unknown[]).includes(value)
+        if ('not' in condition) return value !== condition.not
+        if ('equals' in condition) {
+          const expected = condition.equals
+          const actual =
+            condition.mode === 'insensitive' &&
+            typeof expected === 'string' &&
+            typeof value === 'string'
+              ? value.toLowerCase()
+              : value
+          const target =
+            condition.mode === 'insensitive' && typeof expected === 'string'
+              ? expected.toLowerCase()
+              : expected
+          return actual === target
+        }
+        return true
+      }
+      if (condition === null) return value === null || value === undefined
+      return value === condition
+    })
   }
 
   private attachAddOn(row: any) {
@@ -116,19 +145,53 @@ class FakeDb {
     return { ...row, items: [...(row.items ?? [])] }
   }
 
+  addOnCategory: any = {
+    findMany: async ({ where, orderBy }: any = {}) =>
+      sortRows(
+        this.categories.filter((row) => this.matches(where, row)),
+        orderBy
+      ).map((row) => ({ ...row })),
+    findFirst: async ({ where, orderBy }: any = {}) =>
+      sortRows(
+        this.categories.filter((row) => this.matches(where, row)),
+        orderBy
+      ).map((row) => ({ ...row }))[0] ?? null,
+    findUnique: async ({ where }: any) => {
+      const row = this.categories.find((item) => this.matches(where, item))
+      return row ? { ...row } : null
+    },
+    create: async ({ data }: any) => {
+      const row = { id: `cat-${this.nextId++}`, ...data }
+      this.categories.push(row)
+      return { ...row }
+    },
+    update: async ({ where, data }: any) => {
+      const row = this.categories.find((item) => this.matches(where, item))
+      if (!row) throw new Error('category missing')
+      Object.assign(row, data)
+      return { ...row }
+    },
+    delete: async ({ where }: any) => {
+      const index = this.categories.findIndex((item) => this.matches(where, item))
+      if (index < 0) throw new Error('category missing')
+      const [row] = this.categories.splice(index, 1)
+      return row
+    },
+  }
+
   addOn: any = {
     findMany: async ({ where, orderBy }: any = {}) =>
       sortRows(
-        this.addOns.filter((row) => matches(where, row)),
+        this.addOns.filter((row) => this.matches(where, row)),
         orderBy
       ).map((row) => this.attachAddOn(row)),
     findFirst: async ({ where, orderBy }: any = {}) =>
       sortRows(
-        this.addOns.filter((row) => matches(where, row)),
+        this.addOns.filter((row) => this.matches(where, row)),
         orderBy
       ).map((row) => this.attachAddOn(row))[0] ?? null,
     findUnique: async ({ where }: any) => {
-      const row = this.addOns.find((item) => matches(where, item))
+      const row = this.addOns.find((item) => this.matches(where, item))
       return row ? this.attachAddOn(row) : null
     },
     create: async ({ data }: any) => {
@@ -137,6 +200,7 @@ class FakeDb {
         id: `addon-${this.nextId++}`,
         imageUrl: '',
         imageStorageKey: null,
+        categoryId: null,
         deletedAt: null,
         createdAt: now,
         updatedAt: now,
@@ -146,13 +210,23 @@ class FakeDb {
       return this.attachAddOn(row)
     },
     update: async ({ where, data }: any) => {
-      const row = this.addOns.find((item) => matches(where, item))
+      const row = this.addOns.find((item) => this.matches(where, item))
       if (!row) throw new Error('add-on missing')
       Object.assign(row, data, { updatedAt: this.stamp() })
       return this.attachAddOn(row)
     },
+    updateMany: async ({ where, data }: any) => {
+      let count = 0
+      for (const row of this.addOns) {
+        if (this.matches(where, row)) {
+          Object.assign(row, data, { updatedAt: this.stamp() })
+          count += 1
+        }
+      }
+      return { count }
+    },
     delete: async ({ where }: any) => {
-      const index = this.addOns.findIndex((item) => matches(where, item))
+      const index = this.addOns.findIndex((item) => this.matches(where, item))
       if (index < 0) throw new Error('add-on missing')
       const [row] = this.addOns.splice(index, 1)
       return row
@@ -161,25 +235,24 @@ class FakeDb {
 
   addOnOrder: any = {
     findUnique: async ({ where }: any) => {
-      const row = this.orders.find((order) => matches(where, order))
+      const row = this.orders.find((order) => this.matches(where, order))
       return row ? this.attachOrder(row) : null
     },
     findFirst: async ({ where }: any) => {
       const row = this.orders.find((order) => {
         if (!where) return true
-        if (where.id?.not && order.id === where.id.not) return false
         if (where.OR) {
           return where.OR.some((clause: any) =>
             Object.entries(clause).every(([key, value]) => order[key] === value)
           )
         }
-        return matches(where, order)
+        return this.matches(where, order)
       })
       return row ? this.attachOrder(row) : null
     },
     findMany: async ({ where, orderBy }: any = {}) =>
       sortRows(
-        this.orders.filter((order) => matches(where, order)),
+        this.orders.filter((order) => this.matches(where, order)),
         orderBy
       ).map((order) => this.attachOrder(order)),
     create: async ({ data }: any) => {
@@ -194,6 +267,12 @@ class FakeDb {
       }))
       const row = {
         id: orderId,
+        bookingId: null,
+        bookingCode: null,
+        propertyName: null,
+        checkIn: null,
+        checkOut: null,
+        guestName: null,
         quoteAmountPaise: 0,
         utr: null,
         paymentSubmittedAt: null,
@@ -225,7 +304,7 @@ class FakeDb {
       return this.attachOrder(row)
     },
     update: async ({ where, data }: any) => {
-      const row = this.orders.find((order) => matches(where, order))
+      const row = this.orders.find((order) => this.matches(where, order))
       if (!row) throw new Error('order missing')
       Object.assign(row, data, { updatedAt: this.stamp() })
       return this.attachOrder(row)
@@ -234,7 +313,7 @@ class FakeDb {
 
   checkInCheckoutRequest: any = {
     findUnique: async ({ where }: any) => {
-      const row = this.checkInRequests.find((request) => matches(where, request))
+      const row = this.checkInRequests.find((request) => this.matches(where, request))
       return row ? { ...row } : null
     },
     create: async ({ data }: any) => {
@@ -250,7 +329,7 @@ class FakeDb {
 
   checkInCheckoutOption: any = {
     findUnique: async ({ where }: any) => {
-      const row = this.options.find((option) => matches(where, option))
+      const row = this.options.find((option) => this.matches(where, option))
       return row ? { ...row } : null
     },
   }
@@ -263,13 +342,6 @@ class FakeDb {
     },
   }
 
-  booking: any = {
-    findUnique: async ({ where }: any) => {
-      const row = this.bookings.find((booking) => booking.code === where.code)
-      return row ? { ...row } : null
-    },
-  }
-
   $transaction = async (run: (tx: FakeDb) => Promise<unknown>) => run(this)
 }
 
@@ -277,20 +349,10 @@ function asClient(fake: FakeDb): PrismaClient {
   return fake as unknown as PrismaClient
 }
 
-function makeBooking(overrides: Record<string, unknown> = {}) {
-  return {
-    id: 'booking-1',
-    code: 'AH123456',
-    checkIn: new Date('2026-12-10T00:00:00.000Z'),
-    checkOut: new Date('2026-12-12T00:00:00.000Z'),
-    status: 'CONFIRMED',
-    paymentStatus: 'ACCEPTED',
-    primaryPhone: '+91 98765 43210',
-    guestCount: 2,
-    property: { name: 'Aura Cozy Penthouse 1' },
-    guestRecords: [{ fullName: 'Asha Verma', isPrimary: true }],
-    ...overrides,
-  }
+function addCategory(fake: FakeDb, name: string, sortOrder = fake.categories.length) {
+  const row = { id: `cat-${fake.nextId++}`, name, sortOrder }
+  fake.categories.push(row)
+  return row
 }
 
 function addAddOn(fake: FakeDb, overrides: Record<string, unknown> = {}) {
@@ -299,6 +361,7 @@ function addAddOn(fake: FakeDb, overrides: Record<string, unknown> = {}) {
     id: `addon-${fake.nextId++}`,
     name: 'Airport pickup',
     description: 'One-way pickup for two guests.',
+    categoryId: null,
     category: 'Transport',
     pricePaise: 150000,
     imageUrl: '',
@@ -332,6 +395,19 @@ function addOption(fake: FakeDb, overrides: Record<string, unknown> = {}) {
   return row
 }
 
+function orderInput(overrides: Record<string, unknown> = {}) {
+  return {
+    customerName: 'Asha Verma',
+    phone: '9876543210',
+    items: [],
+    earlyCheckInOptionId: null,
+    lateCheckoutOptionId: null,
+    customRequirements: null,
+    utr: null,
+    ...overrides,
+  } as any
+}
+
 async function expectAddOnError(run: () => Promise<unknown>, code: string) {
   await assert.rejects(run, (error: unknown) => {
     assert.ok(error instanceof AddOnError, 'expected AddOnError')
@@ -346,7 +422,7 @@ test('catalogue validation trims, limits and rejects invalid prices or quantitie
   const parsed = parseAddOnCreate({
     name: '  Airport pickup  ',
     description: '  One way  ',
-    category: '  Transport  ',
+    categoryId: 'cat-1',
     pricePaise: 150000,
     maxQuantity: 4,
     isActive: true,
@@ -355,40 +431,52 @@ test('catalogue validation trims, limits and rejects invalid prices or quantitie
   if (parsed.ok) {
     assert.equal(parsed.value.name, 'Airport pickup')
     assert.equal(parsed.value.description, 'One way')
-    assert.equal(parsed.value.category, 'Transport')
+    assert.equal(parsed.value.categoryId, 'cat-1')
     assert.equal(parsed.value.maxQuantity, 4)
   }
 
   assert.equal(parseAddOnCreate({ name: '', pricePaise: 100 }).ok, false)
   assert.equal(parseAddOnCreate({ name: 'Bad', pricePaise: 12.5 }).ok, false)
   assert.equal(parseAddOnCreate({ name: 'Bad', pricePaise: 100, maxQuantity: 0 }).ok, false)
+  assert.equal(parseAddOnCreate({ name: 'Bad', pricePaise: 100, categoryId: '' }).ok, true)
   assert.equal(parseAddOnUpdate({}).ok, false)
+  const unassigned = parseAddOnUpdate({ categoryId: '  ' })
+  assert.equal(unassigned.ok, true)
+  if (unassigned.ok) assert.equal(unassigned.value.categoryId, null)
   assert.equal(parseAddOnReorder({ ids: ['a', 'a'] }).ok, false)
   assert.equal(parseAddOnReorder({ ids: ['a', 'b'] }).ok, true)
+
+  assert.equal(parseAddOnCategoryCreate({ name: '  Electronics  ' }).ok, true)
+  assert.equal(parseAddOnCategoryCreate({ name: '   ' }).ok, false)
+  assert.equal(parseAddOnCategoryCreate({ name: 'Electronics', sortOrder: -1 }).ok, false)
+  assert.equal(parseAddOnCategoryUpdate({}).ok, false)
+  assert.equal(parseAddOnCategoryUpdate({ name: 'Gadgets' }).ok, true)
 })
 
-test('order validation requires identity, valid quantities, and a real UTR when supplied', () => {
+test('order validation requires only customer name and Indian phone (no booking ID)', () => {
   assert.equal(parseAddOnOrder({}).ok, false)
+  assert.equal(parseAddOnOrder({ customerName: 'Asha Verma' }).ok, false)
+  assert.equal(parseAddOnOrder({ phone: '9876543210' }).ok, false)
   assert.equal(
     parseAddOnOrder({
-      bookingCode: 'AH123456',
-      primaryPhone: '9876543210',
+      customerName: 'Asha Verma',
+      phone: '9876543210',
       items: [{ addOnId: 'a', quantity: 1 }, { addOnId: 'a', quantity: 2 }],
     }).ok,
     false
   )
   assert.equal(
     parseAddOnOrder({
-      bookingCode: 'AH123456',
-      primaryPhone: '9876543210',
+      customerName: 'Asha Verma',
+      phone: '9876543210',
       items: [{ addOnId: 'a', quantity: 0 }],
     }).ok,
     false
   )
   assert.equal(
     parseAddOnOrder({
-      bookingCode: 'AH123456',
-      primaryPhone: '9876543210',
+      customerName: 'Asha Verma',
+      phone: '9876543210',
       items: [],
       customRequirements: 'Need a celebration setup.',
       utr: 'short',
@@ -397,32 +485,138 @@ test('order validation requires identity, valid quantities, and a real UTR when 
   )
 
   const customOnly = parseAddOnOrder({
-    bookingCode: ' ah123456 ',
-    primaryPhone: '9876543210',
+    name: '  Asha Verma  ',
+    primaryPhone: '98765 43210',
     items: [],
     customRequirements: '  Need a celebration setup.  ',
   })
   assert.equal(customOnly.ok, true)
   if (customOnly.ok) {
-    assert.equal(customOnly.value.bookingCode, 'AH123456')
+    assert.equal(customOnly.value.customerName, 'Asha Verma')
+    assert.equal(customOnly.value.phone, '98765 43210')
     assert.equal(customOnly.value.customRequirements, 'Need a celebration setup.')
     assert.equal(customOnly.value.utr, null)
+    assert.equal('bookingCode' in customOnly.value, false)
   }
 
   const withUtr = parseAddOnOrder({
-    bookingCode: 'AH123456',
-    primaryPhone: '9876543210',
+    customerName: 'Asha Verma',
+    phone: '9876543210',
     items: [{ addOnId: 'a', quantity: 1 }],
     utr: ' 408216918253 ',
   })
   assert.equal(withUtr.ok, true)
   if (withUtr.ok) assert.equal(withUtr.value.utr, '408216918253')
 
-  assert.equal(parseAddOnQuotePayment({ primaryPhone: '9876543210', utr: 'x' }).ok, false)
+  assert.equal(parseAddOnQuoteAccept({ phone: '123' }).ok, false)
+  assert.equal(parseAddOnQuoteAccept({ primaryPhone: '9876543210' }).ok, true)
+  assert.equal(parseAddOnQuotePayment({ phone: '9876543210', utr: 'x' }).ok, false)
   assert.equal(parseAdminAddOnQuote({ amountPaise: 0 }).ok, false)
   assert.equal(parseAdminAddOnQuote({ amountPaise: 250000, message: '  Quote  ' }).ok, true)
   assert.equal(parseAdminAddOnService({ status: 'NOPE' }).ok, false)
   assert.equal(parseAdminAddOnService({ status: 'APPROVED' }).ok, true)
+})
+
+// ── dynamic categories ──────────────────────────────────────────────────────
+
+test('category CRUD prevents duplicates, syncs rename and never deletes add-ons', async () => {
+  const fake = new FakeDb()
+  const client = asClient(fake)
+  const category = await createAddOnCategory(client, { name: 'Electronics' })
+  const addOn = await createAddOn(client, {
+    name: 'Portable speaker',
+    description: 'Bluetooth speaker',
+    categoryId: category.id,
+    pricePaise: 200000,
+    isActive: true,
+    maxQuantity: null,
+  })
+  assert.equal(addOn.categoryId, category.id)
+  assert.equal(addOn.category, 'Electronics')
+
+  await expectAddOnError(
+    () => createAddOnCategory(client, { name: 'electronics' }),
+    'CATEGORY_EXISTS'
+  )
+  // Renaming to a brand-new name succeeds and syncs add-ons.
+  const renamed = await updateAddOnCategory(client, category.id, { name: 'Gadgets' })
+  assert.equal(renamed.name, 'Gadgets')
+  assert.equal(fake.addOns[0].category, 'Gadgets')
+
+  const second = await createAddOnCategory(client, { name: 'Decorations' })
+  await expectAddOnError(
+    () => updateAddOnCategory(client, second.id, { name: 'gAdGeTs' }),
+    'CATEGORY_EXISTS'
+  )
+
+  const removed = await deleteAddOnCategory(client, category.id)
+  assert.deepEqual(removed, { deleted: true, reassignedCount: 1 })
+  assert.equal(fake.addOns.length, 1)
+  assert.equal(fake.addOns[0].categoryId, null)
+  assert.equal(fake.addOns[0].category, null)
+  assert.equal((await listAdminAddOns(client))[0].name, 'Portable speaker')
+})
+
+test('public categories include only categories with active add-ons, ordered by sortOrder', async () => {
+  const fake = new FakeDb()
+  const client = asClient(fake)
+  assert.deepEqual((await listPublicAddOnCatalogue(client)).categories, [])
+
+  const decorations = addCategory(fake, 'Decorations', 0)
+  const gadgets = addCategory(fake, 'Gadgets', 1)
+  const electronics = addCategory(fake, 'Electronics', 2)
+  addAddOn(fake, { categoryId: decorations.id, category: 'Decorations', isActive: true })
+  addAddOn(fake, { categoryId: gadgets.id, category: 'Gadgets', isActive: false })
+  addAddOn(fake, {
+    categoryId: electronics.id,
+    category: 'Electronics',
+    isActive: true,
+    deletedAt: new Date('2026-02-01T00:00:00.000Z'),
+  })
+  addAddOn(fake, { categoryId: null, category: null, isActive: true })
+
+  const catalogue = await listPublicAddOnCatalogue(client)
+  assert.deepEqual(
+    catalogue.categories.map((item) => item.name),
+    ['Decorations']
+  )
+  assert.equal(catalogue.addOns.length, 2)
+  assert.equal((await listAdminAddOnCategories(client)).length, 3)
+
+  fake.addOns[1].isActive = true
+  const withTwo = await listPublicAddOnCatalogue(client)
+  assert.deepEqual(
+    withTwo.categories.map((item) => item.name),
+    ['Decorations', 'Gadgets']
+  )
+})
+
+test('add-on creation validates categoryId and legacy labels stay intact', async () => {
+  const fake = new FakeDb()
+  const client = asClient(fake)
+  const category = addCategory(fake, 'Electronics')
+
+  await expectAddOnError(
+    () =>
+      createAddOn(client, {
+        name: 'Speaker',
+        description: '',
+        categoryId: 'missing-cat',
+        pricePaise: 100000,
+        isActive: true,
+        maxQuantity: null,
+      }),
+    'CATEGORY_NOT_FOUND'
+  )
+
+  const legacy = addAddOn(fake, { categoryId: null, category: 'Vintage' })
+  const updated = await updateAddOn(client, legacy.id, { pricePaise: 175000 })
+  assert.equal(updated.category, 'Vintage')
+  assert.equal(updated.categoryId, null)
+
+  const reassigned = await updateAddOn(client, legacy.id, { categoryId: category.id })
+  assert.equal(reassigned.categoryId, category.id)
+  assert.equal(reassigned.category, 'Electronics')
 })
 
 // ── catalogue CRUD ──────────────────────────────────────────────────────────
@@ -430,11 +624,12 @@ test('order validation requires identity, valid quantities, and a real UTR when 
 test('catalogue CRUD exposes inactive rows to admins but only active rows publicly', async () => {
   const fake = new FakeDb()
   const client = asClient(fake)
+  const category = addCategory(fake, 'Transport')
 
   const first = await createAddOn(client, {
     name: 'Airport pickup',
     description: 'One way',
-    category: 'Transport',
+    categoryId: category.id,
     pricePaise: 150000,
     isActive: true,
     maxQuantity: 2,
@@ -442,7 +637,7 @@ test('catalogue CRUD exposes inactive rows to admins but only active rows public
   const second = await createAddOn(client, {
     name: 'Celebration setup',
     description: 'Decorations',
-    category: null,
+    categoryId: null,
     pricePaise: 250000,
     isActive: false,
     maxQuantity: null,
@@ -450,11 +645,12 @@ test('catalogue CRUD exposes inactive rows to admins but only active rows public
 
   assert.equal(first.sortOrder, 0)
   assert.equal(second.sortOrder, 1)
-  assert.equal((await listPublicAddOns(client)).map((item) => item.id).join(','), first.id)
+  assert.equal((await listPublicAddOnCatalogue(client)).addOns.map((item) => item.id).join(','), first.id)
   assert.equal((await listAdminAddOns(client)).length, 2)
 
   await updateAddOn(client, first.id, { pricePaise: 175000, isActive: false })
-  assert.deepEqual(await listPublicAddOns(client), [])
+  assert.deepEqual((await listPublicAddOnCatalogue(client)).addOns, [])
+  assert.deepEqual((await listPublicAddOnCatalogue(client)).categories, [])
 
   const reordered = await reorderAddOns(client, [second.id, first.id])
   assert.deepEqual(
@@ -493,98 +689,44 @@ test('unused add-ons delete permanently; used add-ons archive without touching s
   assert.deepEqual(await deleteAddOn(client, used.id), { deleted: true, archived: true })
   assert.equal(fake.addOns[0].deletedAt instanceof Date, true)
   assert.equal(fake.addOns[0].isActive, false)
-  // Historical order snapshots survive archival untouched.
   assert.equal(fake.orders[0].items[0].name, 'Used')
   assert.equal(fake.orders[0].items[0].unitPricePaise, 150000)
   assert.equal(fake.orders[0].items[0].lineTotalPaise, 150000)
-  // Archived add-ons can no longer be edited or have their image reset.
-  await expectAddOnError(
-    () => resetAddOnImage(client, {} as any, used.id),
-    'ADDON_NOT_FOUND'
-  )
+  await expectAddOnError(() => resetAddOnImage(client, {} as any, used.id), 'ADDON_NOT_FOUND')
 })
 
-// ── verification + eligibility ──────────────────────────────────────────────
+// ── standalone order submission ─────────────────────────────────────────────
 
-test('verification requires the exact primary phone and returns only a safe summary', async () => {
+test('standalone submission needs only name and phone, snapshots server prices and no booking', async () => {
   const fake = new FakeDb()
-  fake.bookings = [makeBooking()]
-  const client = asClient(fake)
-
-  await expectAddOnError(() => verifyAddOnBooking(client, 'AH123456', '9999999999'), 'UNAUTHORIZED')
-  await expectAddOnError(() => verifyAddOnBooking(client, 'MISSING', '9876543210'), 'NOT_FOUND')
-
-  const summary = await verifyAddOnBooking(client, 'ah123456', '98765 43210')
-  assert.equal(summary.code, 'AH123456')
-  assert.equal(summary.primaryPhoneMasked, '••••••3210')
-  assert.equal(summary.eligible, true)
-  assert.equal(summary.hasExistingOrder, false)
-  assert.equal(JSON.stringify(summary).includes('9876543210'), false)
-  assert.equal(JSON.stringify(summary).includes('Aadhaar'), false)
-})
-
-test('cancelled, unconfirmed and payment-rejected bookings are not eligible', async () => {
-  const fake = new FakeDb()
-  const client = asClient(fake)
-
-  fake.bookings = [makeBooking({ status: 'CANCELLED' })]
-  assert.equal((await verifyAddOnBooking(client, 'AH123456', '9876543210')).eligible, false)
-
-  fake.bookings = [makeBooking({ status: 'PENDING' })]
-  assert.equal((await verifyAddOnBooking(client, 'AH123456', '9876543210')).eligible, false)
-
-  fake.bookings = [makeBooking({ status: 'CONFIRMED', paymentStatus: 'REJECTED' })]
-  assert.equal((await verifyAddOnBooking(client, 'AH123456', '9876543210')).eligible, false)
-
-  await expectAddOnError(
-    () =>
-      submitAddOnOrder(client, {
-        bookingCode: 'AH123456',
-        primaryPhone: '9876543210',
-        items: [],
-        earlyCheckInOptionId: null,
-        lateCheckoutOptionId: null,
-        customRequirements: 'Something',
-        utr: null,
-      }),
-    'BOOKING_NOT_ELIGIBLE'
-  )
-})
-
-// ── order submission ────────────────────────────────────────────────────────
-
-test('priced submission snapshots server prices, requires UTR and never changes the booking payment', async () => {
-  const fake = new FakeDb()
-  const booking = makeBooking()
-  fake.bookings = [booking]
-  const addOn = addAddOn(fake)
+  const addOn = addAddOn(fake, { category: 'Transport' })
   const client = asClient(fake)
 
   await expectAddOnError(
     () =>
-      submitAddOnOrder(client, {
-        bookingCode: 'AH123456',
-        primaryPhone: '9876543210',
-        items: [{ addOnId: addOn.id, quantity: 2 }],
-        earlyCheckInOptionId: null,
-        lateCheckoutOptionId: null,
-        customRequirements: null,
-        utr: null,
-      }),
+      submitAddOnOrder(
+        client,
+        orderInput({ items: [{ addOnId: addOn.id, quantity: 2 }], utr: null })
+      ),
     'UTR_REQUIRED'
   )
 
-  const result = await submitAddOnOrder(client, {
-    bookingCode: 'AH123456',
-    primaryPhone: '9876543210',
-    items: [{ addOnId: addOn.id, quantity: 2 }],
-    earlyCheckInOptionId: null,
-    lateCheckoutOptionId: null,
-    customRequirements: null,
-    utr: '408216918253',
-  })
+  const result = await submitAddOnOrder(
+    client,
+    orderInput({
+      phone: '+91 98765 43210',
+      items: [{ addOnId: addOn.id, quantity: 2 }],
+      utr: '408216918253',
+    })
+  )
 
   assert.match(result.order.reference, /^PAY-[0-9A-F]{16}$/)
+  assert.equal(result.order.customerName, 'Asha Verma')
+  assert.equal(result.order.standalone, true)
+  assert.equal(result.order.bookingCode, null)
+  assert.equal(result.order.propertyName, null)
+  assert.equal(result.order.checkIn, null)
+  assert.equal(result.order.checkOut, null)
   assert.equal(result.order.itemsTotalPaise, 300000)
   assert.equal(result.order.totalPaise, 300000)
   assert.equal(result.order.paymentStatus, 'PENDING')
@@ -594,130 +736,84 @@ test('priced submission snapshots server prices, requires UTR and never changes 
   assert.equal(result.order.items[0].unitPricePaise, 150000)
   assert.equal(result.order.items[0].lineTotalPaise, 300000)
   assert.equal(result.order.items[0].quantity, 2)
+  assert.equal(result.order.phone, undefined)
+  assert.equal(result.order.utr, undefined)
+  assert.equal(fake.checkInRequests.length, 0)
 
-  // Snapshot stays even after the catalogue changes.
   addOn.name = 'Renamed later'
   addOn.pricePaise = 999999
-  fake.addOns[0] = addOn
-  assert.equal((await listAdminAddOnOrders(client))[0].items[0].name, 'Airport pickup')
-  assert.equal((await listAdminAddOnOrders(client))[0].items[0].unitPricePaise, 150000)
+  const adminOrders = await listAdminAddOnOrders(client)
+  assert.equal(adminOrders[0].items[0].name, 'Airport pickup')
+  assert.equal(adminOrders[0].items[0].unitPricePaise, 150000)
+  assert.equal(adminOrders[0].phone, '9876543210')
+  assert.equal(adminOrders[0].utr, '408216918253')
 
-  // The original booking payment/status was not touched.
-  assert.equal(booking.paymentStatus, 'ACCEPTED')
-  assert.equal(booking.status, 'CONFIRMED')
-  assert.equal((booking as Record<string, unknown>).utr, undefined)
-
-  assert.match(result.whatsAppMessage, /Booking ID: AH123456/)
+  assert.match(result.whatsAppMessage, /Customer: Asha Verma/)
+  assert.match(result.whatsAppMessage, /Phone: 9876543210/)
+  assert.doesNotMatch(result.whatsAppMessage, /Booking ID:/)
   assert.match(result.whatsAppMessage, /Airport pickup/)
   assert.match(result.whatsAppMessage, /408216918253/)
   assert.ok(result.whatsAppUrl?.startsWith('https://wa.me/919000011111?text='))
 })
 
-test('duplicate, inactive and over-quantity add-ons are rejected', async () => {
+test('multiple standalone orders are allowed and UTRs cannot be reused', async () => {
   const fake = new FakeDb()
-  fake.bookings = [makeBooking()]
   const addOn = addAddOn(fake, { maxQuantity: 1 })
-  const inactive = addAddOn(fake, { isActive: false })
   const client = asClient(fake)
 
   await expectAddOnError(
     () =>
-      submitAddOnOrder(client, {
-        bookingCode: 'AH123456',
-        primaryPhone: '9876543210',
-        items: [{ addOnId: addOn.id, quantity: 2 }],
-        earlyCheckInOptionId: null,
-        lateCheckoutOptionId: null,
-        customRequirements: null,
-        utr: '408216918253',
-      }),
+      submitAddOnOrder(
+        client,
+        orderInput({
+          items: [{ addOnId: addOn.id, quantity: 2 }],
+          utr: '408216918253',
+        })
+      ),
     'QUANTITY_EXCEEDED'
   )
 
   await expectAddOnError(
     () =>
-      submitAddOnOrder(client, {
-        bookingCode: 'AH123456',
-        primaryPhone: '9876543210',
-        items: [{ addOnId: inactive.id, quantity: 1 }],
-        earlyCheckInOptionId: null,
-        lateCheckoutOptionId: null,
-        customRequirements: null,
-        utr: '408216918253',
-      }),
+      submitAddOnOrder(
+        client,
+        orderInput({
+          items: [{ addOnId: addAddOn(fake, { isActive: false }).id, quantity: 1 }],
+          utr: '408216918253',
+        })
+      ),
     'ADDON_UNAVAILABLE'
   )
 
-  await submitAddOnOrder(client, {
-    bookingCode: 'AH123456',
-    primaryPhone: '9876543210',
-    items: [{ addOnId: addOn.id, quantity: 1 }],
-    earlyCheckInOptionId: null,
-    lateCheckoutOptionId: null,
-    customRequirements: null,
-    utr: '408216918253',
-  })
-
-  await expectAddOnError(
-    () =>
-      submitAddOnOrder(client, {
-        bookingCode: 'AH123456',
-        primaryPhone: '9876543210',
-        items: [{ addOnId: addOn.id, quantity: 1 }],
-        earlyCheckInOptionId: null,
-        lateCheckoutOptionId: null,
-        customRequirements: null,
-        utr: '508216918253',
-      }),
-    'ORDER_ALREADY_SUBMITTED'
+  const first = await submitAddOnOrder(
+    client,
+    orderInput({ customerName: 'Airbnb Guest', items: [{ addOnId: addOn.id, quantity: 1 }], utr: '408216918253' })
   )
-})
-
-test('a UTR already used on another add-on order is rejected', async () => {
-  const fake = new FakeDb()
-  fake.bookings = [makeBooking(), makeBooking({ id: 'booking-2', code: 'AH654321' })]
-  const addOn = addAddOn(fake)
-  const client = asClient(fake)
-
-  await submitAddOnOrder(client, {
-    bookingCode: 'AH123456',
-    primaryPhone: '9876543210',
-    items: [{ addOnId: addOn.id, quantity: 1 }],
-    earlyCheckInOptionId: null,
-    lateCheckoutOptionId: null,
-    customRequirements: null,
-    utr: '408216918253',
-  })
+  const second = await submitAddOnOrder(
+    client,
+    orderInput({ customerName: 'Another Guest', items: [{ addOnId: addOn.id, quantity: 1 }], utr: '508216918253' })
+  )
+  assert.notEqual(first.order.reference, second.order.reference)
+  assert.equal(fake.orders.length, 2)
 
   await expectAddOnError(
     () =>
-      submitAddOnOrder(client, {
-        bookingCode: 'AH654321',
-        primaryPhone: '9876543210',
-        items: [{ addOnId: addOn.id, quantity: 1 }],
-        earlyCheckInOptionId: null,
-        lateCheckoutOptionId: null,
-        customRequirements: null,
-        utr: '408216918253',
-      }),
+      submitAddOnOrder(
+        client,
+        orderInput({ items: [{ addOnId: addOn.id, quantity: 1 }], utr: '408216918253' })
+      ),
     'DUPLICATE_UTR'
   )
 })
 
 test('custom-only requests create no payment due and enter the quotation workflow', async () => {
   const fake = new FakeDb()
-  fake.bookings = [makeBooking()]
   const client = asClient(fake)
 
-  const result = await submitAddOnOrder(client, {
-    bookingCode: 'AH123456',
-    primaryPhone: '9876543210',
-    items: [],
-    earlyCheckInOptionId: null,
-    lateCheckoutOptionId: null,
-    customRequirements: 'Need a birthday cake and decoration.',
-    utr: null,
-  })
+  const result = await submitAddOnOrder(
+    client,
+    orderInput({ customRequirements: 'Need a birthday cake and decoration.' })
+  )
 
   assert.equal(result.order.itemsTotalPaise, 0)
   assert.equal(result.order.totalPaise, 0)
@@ -731,9 +827,8 @@ test('custom-only requests create no payment due and enter the quotation workflo
   assert.doesNotMatch(result.whatsAppMessage, /UTR:/)
 })
 
-test('early check-in and late checkout reuse the existing option models and create one request', async () => {
+test('early check-in and late checkout are priced requests pending manual admin approval', async () => {
   const fake = new FakeDb()
-  fake.bookings = [makeBooking()]
   const early = addOption(fake, { id: 'early-1', type: 'EARLY_CHECK_IN' })
   const late = addOption(fake, {
     id: 'late-1',
@@ -744,15 +839,14 @@ test('early check-in and late checkout reuse the existing option models and crea
   })
   const client = asClient(fake)
 
-  const result = await submitAddOnOrder(client, {
-    bookingCode: 'AH123456',
-    primaryPhone: '9876543210',
-    items: [],
-    earlyCheckInOptionId: early.id,
-    lateCheckoutOptionId: late.id,
-    customRequirements: null,
-    utr: '408216918253',
-  })
+  const result = await submitAddOnOrder(
+    client,
+    orderInput({
+      earlyCheckInOptionId: early.id,
+      lateCheckoutOptionId: late.id,
+      utr: '408216918253',
+    })
+  )
 
   assert.equal(result.order.itemsTotalPaise, 110000)
   assert.equal(result.order.items.length, 2)
@@ -760,44 +854,63 @@ test('early check-in and late checkout reuse the existing option models and crea
   assert.equal(result.order.items[0].durationMinutes, 90)
   assert.equal(result.order.items[1].kind, 'LATE_CHECKOUT')
   assert.equal(result.order.items[1].durationMinutes, 120)
-  assert.equal(fake.checkInRequests.length, 1)
-  assert.equal(fake.checkInRequests[0].totalPricePaise, 110000)
+  assert.equal(result.order.serviceStatus, 'PENDING_REVIEW')
+  // Requests only: no booking or CheckInCheckoutRequest is created or modified.
+  assert.equal(fake.checkInRequests.length, 0)
+  assert.match(result.whatsAppMessage, /subject to availability and manual admin confirmation/)
 
-  // A second booking with an existing check-in request cannot add another one.
-  fake.bookings.push(makeBooking({ id: 'booking-2', code: 'AH654321' }))
-  fake.checkInRequests.push({ id: 'existing', bookingId: 'booking-2' })
+  fake.settings = { ...DEFAULT_SETTINGS, earlyCheckInEnabled: false }
   await expectAddOnError(
     () =>
-      submitAddOnOrder(client, {
-        bookingCode: 'AH654321',
-        primaryPhone: '9876543210',
-        items: [],
-        earlyCheckInOptionId: early.id,
-        lateCheckoutOptionId: null,
-        customRequirements: null,
-        utr: '508216918253',
-      }),
-    'CHECKIN_REQUEST_EXISTS'
+      submitAddOnOrder(
+        client,
+        orderInput({ earlyCheckInOptionId: early.id, utr: '508216918253' })
+      ),
+    'REQUESTS_DISABLED'
   )
+})
+
+test('historical booking-linked orders keep booking details in WhatsApp messages', () => {
+  const message = buildAddOnWhatsAppMessage({
+    reference: 'PAY-0123456789ABCDEF',
+    customerName: 'Asha Verma',
+    primaryPhone: '9876543210',
+    bookingCode: 'AH123456',
+    propertyName: 'Aura Cozy Penthouse 1',
+    checkIn: new Date('2026-12-10T00:00:00.000Z'),
+    checkOut: new Date('2026-12-12T00:00:00.000Z'),
+    guestName: 'Asha Verma',
+    items: [],
+    itemsTotalPaise: 0,
+    totalPaise: 0,
+    paymentStatus: 'PENDING',
+    quoteAmountPaise: 0,
+    quoteStatus: 'NOT_REQUESTED',
+    customRequirements: null,
+    utr: null,
+    quoteUtr: null,
+    quotePaymentStatus: null,
+  } as any)
+  assert.match(message, /Customer: Asha Verma/)
+  assert.match(message, /Booking ID: AH123456/)
+  assert.match(message, /Property: Aura Cozy Penthouse 1/)
 })
 
 // ── quotations + payments ───────────────────────────────────────────────────
 
 test('quotation, acceptance and quote payment are separate from the priced add-on payment', async () => {
   const fake = new FakeDb()
-  fake.bookings = [makeBooking()]
   const addOn = addAddOn(fake)
   const client = asClient(fake)
 
-  const result = await submitAddOnOrder(client, {
-    bookingCode: 'AH123456',
-    primaryPhone: '9876543210',
-    items: [{ addOnId: addOn.id, quantity: 1 }],
-    earlyCheckInOptionId: null,
-    lateCheckoutOptionId: null,
-    customRequirements: 'Add a cake.',
-    utr: '408216918253',
-  })
+  const result = await submitAddOnOrder(
+    client,
+    orderInput({
+      items: [{ addOnId: addOn.id, quantity: 1 }],
+      customRequirements: 'Add a cake.',
+      utr: '408216918253',
+    })
+  )
   const reference = result.order.reference
 
   const quoted = await quoteAddOnOrder(client, result.order.id, {
@@ -837,7 +950,6 @@ test('quotation, acceptance and quote payment are separate from the priced add-o
   assert.equal(acceptedPayment.quotePaymentStatus, 'ACCEPTED')
   assert.equal(acceptedPayment.paymentStatus, 'PENDING')
 
-  // An already-accepted quote payment cannot be rejected; state stays accepted.
   await expectAddOnError(
     () => rejectAddOnQuotePayment(client, adminOrder.id, 'Nothing pending'),
     'QUOTE_PAYMENT_NOT_PENDING'
@@ -849,18 +961,12 @@ test('quotation, acceptance and quote payment are separate from the priced add-o
 
 test('admin payment and service statuses are independent and timed', async () => {
   const fake = new FakeDb()
-  fake.bookings = [makeBooking()]
   const addOn = addAddOn(fake)
   const client = asClient(fake)
-  const result = await submitAddOnOrder(client, {
-    bookingCode: 'AH123456',
-    primaryPhone: '9876543210',
-    items: [{ addOnId: addOn.id, quantity: 1 }],
-    earlyCheckInOptionId: null,
-    lateCheckoutOptionId: null,
-    customRequirements: null,
-    utr: '408216918253',
-  })
+  const result = await submitAddOnOrder(
+    client,
+    orderInput({ items: [{ addOnId: addOn.id, quantity: 1 }], utr: '408216918253' })
+  )
   const id = result.order.id
 
   const accepted = await acceptAddOnPayment(client, id)
@@ -870,10 +976,10 @@ test('admin payment and service statuses are independent and timed', async () =>
 
   const approved = await updateAddOnServiceStatus(client, id, {
     status: 'APPROVED',
-    note: 'Booking confirmed with the driver.',
+    note: 'Confirmed with the guest.',
   })
   assert.equal(approved.serviceStatus, 'APPROVED')
-  assert.equal(approved.serviceNote, 'Booking confirmed with the driver.')
+  assert.equal(approved.serviceNote, 'Confirmed with the guest.')
   assert.ok(approved.approvedAt)
   assert.equal(approved.paymentStatus, 'ACCEPTED')
 
@@ -887,35 +993,20 @@ test('admin payment and service statuses are independent and timed', async () =>
 
 test('zero-total and unpaid quotation orders do not pretend a payment is due', async () => {
   const fake = new FakeDb()
-  fake.bookings = [makeBooking()]
   const client = asClient(fake)
-  const result = await submitAddOnOrder(client, {
-    bookingCode: 'AH123456',
-    primaryPhone: '9876543210',
-    items: [],
-    earlyCheckInOptionId: null,
-    lateCheckoutOptionId: null,
-    customRequirements: 'Only custom.',
-    utr: null,
-  })
+  const result = await submitAddOnOrder(client, orderInput({ customRequirements: 'Only custom.' }))
 
   await expectAddOnError(() => acceptAddOnPayment(client, result.order.id), 'NO_PAYMENT_DUE')
   assert.match(buildAddOnWhatsAppMessage(fake.orders[0]), /No add-on payment|Quotation notice/)
 })
 
-test('public order lookup verifies ownership and returns the saved WhatsApp message', async () => {
+test('public order lookup verifies phone ownership and returns the saved WhatsApp message', async () => {
   const fake = new FakeDb()
-  fake.bookings = [makeBooking()]
   const client = asClient(fake)
-  const result = await submitAddOnOrder(client, {
-    bookingCode: 'AH123456',
-    primaryPhone: '9876543210',
-    items: [],
-    earlyCheckInOptionId: null,
-    lateCheckoutOptionId: null,
-    customRequirements: 'Airport pickup quote please.',
-    utr: null,
-  })
+  const result = await submitAddOnOrder(
+    client,
+    orderInput({ customRequirements: 'Airport pickup quote please.' })
+  )
 
   await expectAddOnError(
     () => getPublicAddOnOrder(client, result.order.reference, '9999999999'),
@@ -924,6 +1015,7 @@ test('public order lookup verifies ownership and returns the saved WhatsApp mess
 
   const lookup = await getPublicAddOnOrder(client, result.order.reference, '9876543210')
   assert.equal(lookup.order.reference, result.order.reference)
+  assert.equal(lookup.order.customerName, 'Asha Verma')
   assert.match(lookup.whatsAppMessage, /Airport pickup quote please/)
   assert.ok(lookup.whatsAppUrl)
   assert.equal(lookup.order.utr, undefined)
@@ -935,14 +1027,13 @@ const controllers = await import('../src/controllers/addOnController.js')
 
 test('public add-on HTTP handlers validate input and return the saved order and WhatsApp URL', async () => {
   const fake = new FakeDb()
-  fake.bookings = [makeBooking()]
-  const addOn = addAddOn(fake)
+  const category = addCategory(fake, 'Transport')
+  const addOn = addAddOn(fake, { categoryId: category.id, category: 'Transport' })
   const client = asClient(fake)
 
   const app = express()
   app.use(express.json())
   app.get('/api/add-ons', controllers.makeListAddOnsHandler(client))
-  app.post('/api/add-ons/verify', controllers.makeVerifyAddOnBookingHandler(client))
   app.post('/api/add-ons/orders', controllers.makeSubmitAddOnOrderHandler(client))
   app.post('/api/add-ons/orders/:reference/lookup', controllers.makeLookupAddOnOrderHandler(client))
   app.post('/api/add-ons/orders/:reference/quote/accept', controllers.makeAcceptAddOnQuoteHandler(client))
@@ -958,36 +1049,26 @@ test('public add-on HTTP handlers validate input and return the saved order and 
   try {
     const catalogue = await fetch(`${base}/api/add-ons`)
     assert.equal(catalogue.status, 200)
-    assert.equal(((await catalogue.json()) as any).addOns[0].pricePaise, 150000)
+    const catalogueBody = (await catalogue.json()) as any
+    assert.equal(catalogueBody.addOns[0].pricePaise, 150000)
+    assert.deepEqual(
+      catalogueBody.categories.map((item: any) => item.name),
+      ['Transport']
+    )
 
-    const badVerify = await fetch(`${base}/api/add-ons/verify`, {
+    const missingName = await fetch(`${base}/api/add-ons/orders`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bookingCode: 'AH123456', primaryPhone: '123' }),
+      body: JSON.stringify({ phone: '9876543210', items: [{ addOnId: addOn.id, quantity: 1 }] }),
     })
-    assert.equal(badVerify.status, 400)
-
-    const wrongPhone = await fetch(`${base}/api/add-ons/verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bookingCode: 'AH123456', primaryPhone: '9999999999' }),
-    })
-    assert.equal(wrongPhone.status, 403)
-
-    const verified = await fetch(`${base}/api/add-ons/verify`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bookingCode: 'AH123456', primaryPhone: '9876543210' }),
-    })
-    assert.equal(verified.status, 200)
-    assert.equal(((await verified.json()) as any).booking.eligible, true)
+    assert.equal(missingName.status, 400)
 
     const submitted = await fetch(`${base}/api/add-ons/orders`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        bookingCode: 'AH123456',
-        primaryPhone: '9876543210',
+        customerName: 'Asha Verma',
+        phone: '9876543210',
         items: [{ addOnId: addOn.id, quantity: 1 }],
         customRequirements: 'Also add a cake.',
         utr: '408216918253',
@@ -996,26 +1077,27 @@ test('public add-on HTTP handlers validate input and return the saved order and 
     assert.equal(submitted.status, 201)
     const submittedBody = (await submitted.json()) as any
     assert.equal(submittedBody.order.itemsTotalPaise, 150000)
+    assert.equal(submittedBody.order.standalone, true)
     assert.ok(submittedBody.whatsAppUrl.startsWith('https://wa.me/919000011111?text='))
     assert.equal(submittedBody.order.utr, undefined)
     const reference = submittedBody.order.reference as string
 
-    const duplicate = await fetch(`${base}/api/add-ons/orders`, {
+    const duplicateUtr = await fetch(`${base}/api/add-ons/orders`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        bookingCode: 'AH123456',
-        primaryPhone: '9876543210',
+        customerName: 'Asha Verma',
+        phone: '9876543210',
         items: [{ addOnId: addOn.id, quantity: 1 }],
-        utr: '508216918253',
+        utr: '408216918253',
       }),
     })
-    assert.equal(duplicate.status, 409)
+    assert.equal(duplicateUtr.status, 409)
 
     const lookup = await fetch(`${base}/api/add-ons/orders/${reference}/lookup`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ primaryPhone: '9876543210' }),
+      body: JSON.stringify({ phone: '9876543210' }),
     })
     assert.equal(lookup.status, 200)
 
@@ -1023,7 +1105,7 @@ test('public add-on HTTP handlers validate input and return the saved order and 
     const accepted = await fetch(`${base}/api/add-ons/orders/${reference}/quote/accept`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ primaryPhone: '9876543210' }),
+      body: JSON.stringify({ phone: '9876543210' }),
     })
     assert.equal(accepted.status, 200)
     assert.equal(((await accepted.json()) as any).order.quoteStatus, 'ACCEPTED')
@@ -1031,7 +1113,7 @@ test('public add-on HTTP handlers validate input and return the saved order and 
     const quotePayment = await fetch(`${base}/api/add-ons/orders/${reference}/quote/payment`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ primaryPhone: '9876543210', utr: '608216918253' }),
+      body: JSON.stringify({ phone: '9876543210', utr: '608216918253' }),
     })
     assert.equal(quotePayment.status, 200)
     assert.equal(((await quotePayment.json()) as any).order.quotePaymentStatus, 'PENDING')
@@ -1041,13 +1123,16 @@ test('public add-on HTTP handlers validate input and return the saved order and 
   }
 })
 
-test('admin add-on HTTP handlers expose catalogue and order management payloads', async () => {
+test('admin category and add-on HTTP handlers expose catalogue and order management payloads', async () => {
   const fake = new FakeDb()
-  fake.bookings = [makeBooking()]
   const client = asClient(fake)
 
   const app = express()
   app.use(express.json())
+  app.get('/api/admin/add-ons/categories', controllers.makeAdminListAddOnCategoriesHandler(client))
+  app.post('/api/admin/add-ons/categories', controllers.makeAdminCreateAddOnCategoryHandler(client))
+  app.patch('/api/admin/add-ons/categories/:id', controllers.makeAdminUpdateAddOnCategoryHandler(client))
+  app.delete('/api/admin/add-ons/categories/:id', controllers.makeAdminDeleteAddOnCategoryHandler(client))
   app.get('/api/admin/add-ons', controllers.makeAdminListAddOnsHandler(client))
   app.post('/api/admin/add-ons', controllers.makeAdminCreateAddOnHandler(client))
   app.patch('/api/admin/add-ons/:id', controllers.makeAdminUpdateAddOnHandler(client))
@@ -1068,12 +1153,37 @@ test('admin add-on HTTP handlers expose catalogue and order management payloads'
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 
   try {
+    const categoryResponse = await fetch(`${base}/api/admin/add-ons/categories`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: '  Electronics  ' }),
+    })
+    assert.equal(categoryResponse.status, 201)
+    const category = ((await categoryResponse.json()) as any).category
+    assert.equal(category.name, 'Electronics')
+
+    const duplicateCategory = await fetch(`${base}/api/admin/add-ons/categories`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'electronics' }),
+    })
+    assert.equal(duplicateCategory.status, 409)
+
+    const renamedCategory = await fetch(`${base}/api/admin/add-ons/categories/${category.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Gadgets' }),
+    })
+    assert.equal(renamedCategory.status, 200)
+    assert.equal(((await renamedCategory.json()) as any).category.name, 'Gadgets')
+
     const createdResponse = await fetch(`${base}/api/admin/add-ons`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: 'Breakfast',
         description: 'Two plates',
+        categoryId: category.id,
         pricePaise: 50000,
         isActive: true,
       }),
@@ -1081,6 +1191,7 @@ test('admin add-on HTTP handlers expose catalogue and order management payloads'
     assert.equal(createdResponse.status, 201)
     const created = ((await createdResponse.json()) as any).addOn
     assert.equal(created.name, 'Breakfast')
+    assert.equal(created.category, 'Gadgets')
     assert.equal(created.usageCount, 0)
 
     const updatedResponse = await fetch(`${base}/api/admin/add-ons/${created.id}`, {
@@ -1091,19 +1202,21 @@ test('admin add-on HTTP handlers expose catalogue and order management payloads'
     assert.equal(updatedResponse.status, 200)
     assert.equal(((await updatedResponse.json()) as any).addOn.pricePaise, 60000)
 
-    const order = await submitAddOnOrder(client, {
-      bookingCode: 'AH123456',
-      primaryPhone: '9876543210',
-      items: [{ addOnId: created.id, quantity: 1 }],
-      earlyCheckInOptionId: null,
-      lateCheckoutOptionId: null,
-      customRequirements: 'Add flowers.',
-      utr: '408216918253',
-    })
+    const order = await submitAddOnOrder(
+      client,
+      orderInput({
+        items: [{ addOnId: created.id, quantity: 1 }],
+        customRequirements: 'Add flowers.',
+        utr: '408216918253',
+      })
+    )
 
     const listResponse = await fetch(`${base}/api/admin/add-on-orders`)
     assert.equal(listResponse.status, 200)
     const listed = ((await listResponse.json()) as any).orders[0]
+    assert.equal(listed.customerName, 'Asha Verma')
+    assert.equal(listed.phone, '9876543210')
+    assert.equal(listed.standalone, true)
     assert.equal(listed.utr, '408216918253')
     assert.equal(listed.requiresQuotation, true)
 
@@ -1143,6 +1256,15 @@ test('admin add-on HTTP handlers expose catalogue and order management payloads'
     })
     assert.equal(deleteResponse.status, 200)
     assert.equal(((await deleteResponse.json()) as any).archived, true)
+
+    const deleteCategoryResponse = await fetch(
+      `${base}/api/admin/add-ons/categories/${category.id}`,
+      { method: 'DELETE' }
+    )
+    assert.equal(deleteCategoryResponse.status, 200)
+    assert.equal(((await deleteCategoryResponse.json()) as any).reassignedCount, 1)
+    assert.equal(fake.addOns[0].categoryId, null)
+    assert.equal(fake.addOns[0].category, null)
   } finally {
     server.closeAllConnections()
     server.close()

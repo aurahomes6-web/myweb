@@ -8,7 +8,10 @@ import {
 } from '../generated/prisma/enums.js'
 import { formatDateKey, toDateKey } from '../lib/dateUtils.js'
 import type {
+  AddOnCategoryCreateInput,
+  AddOnCategoryUpdateInput,
   AddOnCreateInput,
+  AddOnOrderInput,
   AddOnUpdateInput,
   AdminAddOnQuoteInput,
   AdminAddOnServiceInput,
@@ -26,21 +29,23 @@ import { getWhatsAppStatus } from './notificationService.js'
 import { formatINR } from './pricingService.js'
 
 /**
- * Dynamic Add-ons catalogue, post-booking verification, order submission and
- * admin fulfilment.
+ * Dynamic Add-ons catalogue, standalone order submission and admin fulfilment.
  *
  * Security/consistency rules enforced here:
- *   - A booking must exist, be CONFIRMED and have a payment that was not
- *     rejected, and the supplied primary phone must match the booking.
+ *   - Customers provide only their name and phone; no Booking ID or booking
+ *     verification is required, so Airbnb guests and other standalone customers
+ *     can order add-ons directly.
  *   - Every catalogue/extra-time price is read from PostgreSQL at submission
  *     time. Client prices are never accepted.
  *   - Names/descriptions/prices are snapshotted onto order items so later admin
  *     edits never rewrite history.
- *   - One order per booking (unique bookingId) plus a unique `PAY-…` reference
- *     prevents duplicate or replayed submissions.
+ *   - Unique `PAY-…` reference plus unique UTR checks prevent replayed
+ *     submissions; booking-linked orders remain one-per-booking.
  *   - Add-on payments live on AddOnOrder and never touch Booking.paymentStatus.
  *   - Custom requirements are excluded from the payable total and instead enter
  *     the quotation workflow.
+ *   - Early check-in / late checkout are requests subject to manual admin
+ *     approval; no CheckInCheckoutRequest or booking modification is created.
  */
 
 const SINGLE_ROW_ID = 'single'
@@ -73,10 +78,24 @@ export type AddOnQuoteStatusValue =
   | 'ACCEPTED'
   | 'REJECTED'
 
+export interface AddOnCategoryDto {
+  id: string
+  name: string
+  sortOrder: number
+}
+
+export interface AddOnCatalogueDto {
+  addOns: AddOnDto[]
+  categories: AddOnCategoryDto[]
+}
+
 export interface AddOnDto {
   id: string
   name: string
   description: string
+  /** Admin-managed category id (null = Uncategorized). */
+  categoryId: string | null
+  /** Denormalized category label. */
   category: string | null
   /** Integer paise. */
   pricePaise: number
@@ -91,34 +110,6 @@ export interface AdminAddOnDto extends AddOnDto {
   usageCount: number
   createdAt: string
   updatedAt: string
-}
-
-export interface AddOnBookingSummaryDto {
-  code: string
-  propertyName: string
-  checkIn: string
-  checkOut: string
-  nights: number
-  guestCount: number
-  primaryPhoneMasked: string
-  eligible: boolean
-  eligibilityMessage: string | null
-  /** True when an early/late request already exists for this booking. */
-  hasCheckInRequest: boolean
-  hasExistingOrder: boolean
-  existingOrder: {
-    reference: string
-    paymentStatus: AddOnPaymentStatusValue
-    serviceStatus: AddOnServiceStatusValue
-    quoteStatus: AddOnQuoteStatusValue
-    quoteAmountPaise: number
-    quoteMessage: string | null
-    quotePaymentStatus: AddOnPaymentStatusValue | null
-    itemsTotalPaise: number
-    totalPaise: number
-    requiresQuotation: boolean
-    createdAt: string
-  } | null
 }
 
 export interface AddOnOrderItemDto {
@@ -138,11 +129,17 @@ export interface AddOnOrderItemDto {
 export interface AddOnOrderDto {
   id: string
   reference: string
-  bookingCode: string
-  propertyName: string
-  checkIn: string
-  checkOut: string
+  /** Null for standalone orders. */
+  bookingCode: string | null
+  propertyName: string | null
+  checkIn: string | null
+  checkOut: string | null
+  /** Mandatory customer name supplied at checkout. */
+  customerName: string
+  /** Legacy guest name snapshot on historical booking-linked orders. */
   guestName: string | null
+  /** True when placed without a website booking. */
+  standalone: boolean
   items: AddOnOrderItemDto[]
   itemsTotalPaise: number
   quoteAmountPaise: number
@@ -150,7 +147,8 @@ export interface AddOnOrderDto {
   customRequirements: string | null
   requiresQuotation: boolean
   paymentStatus: AddOnPaymentStatusValue
-  /** Admin-only: full UTR. Omitted from public serializations. */
+  /** Admin-only: full customer phone and UTR. Omitted from public serializations. */
+  phone?: string
   utr?: string | null
   paymentSubmittedAt: string | null
   paymentAcceptedAt: string | null
@@ -196,6 +194,7 @@ interface AddOnRow {
   id: string
   name: string
   description: string
+  categoryId: string | null
   category: string | null
   pricePaise: number
   imageUrl: string
@@ -228,12 +227,13 @@ interface OrderItemRow {
 interface OrderRow {
   id: string
   reference: string
-  bookingId: string
-  bookingCode: string
+  bookingId: string | null
+  bookingCode: string | null
   primaryPhone: string
-  propertyName: string
-  checkIn: Date
-  checkOut: Date
+  customerName: string
+  propertyName: string | null
+  checkIn: Date | null
+  checkOut: Date | null
   guestName: string | null
   itemsTotalPaise: number
   quoteAmountPaise: number
@@ -269,17 +269,10 @@ interface OrderRow {
   items: OrderItemRow[]
 }
 
-interface BookingRow {
+interface AddOnCategoryRow {
   id: string
-  code: string
-  checkIn: Date
-  checkOut: Date
-  status: string
-  paymentStatus: string | null
-  primaryPhone: string
-  guestCount: number
-  property: { name: string } | null
-  guestRecords?: Array<{ fullName: string; isPrimary: boolean }>
+  name: string
+  sortOrder: number
 }
 
 const orderInclude = {
@@ -292,11 +285,16 @@ const addOnInclude = {
 
 // ── serialization ───────────────────────────────────────────────────────────
 
+function serializeAddOnCategory(row: AddOnCategoryRow): AddOnCategoryDto {
+  return { id: row.id, name: row.name, sortOrder: row.sortOrder }
+}
+
 function serializeAddOn(row: AddOnRow): AddOnDto {
   return {
     id: row.id,
     name: row.name,
     description: row.description,
+    categoryId: row.categoryId ?? null,
     category: row.category,
     pricePaise: row.pricePaise,
     imageUrl: row.imageUrl.trim() || null,
@@ -338,9 +336,11 @@ function serializeOrder(row: OrderRow, admin: boolean): AddOnOrderDto {
     reference: row.reference,
     bookingCode: row.bookingCode,
     propertyName: row.propertyName,
-    checkIn: toDateKey(row.checkIn),
-    checkOut: toDateKey(row.checkOut),
+    checkIn: row.checkIn ? toDateKey(row.checkIn) : null,
+    checkOut: row.checkOut ? toDateKey(row.checkOut) : null,
+    customerName: row.customerName,
     guestName: row.guestName,
+    standalone: row.bookingId === null,
     items: [...row.items].sort(
       (left, right) => left.createdAt.getTime() - right.createdAt.getTime()
     ).map(serializeItem),
@@ -374,6 +374,7 @@ function serializeOrder(row: OrderRow, admin: boolean): AddOnOrderDto {
     updatedAt: row.updatedAt.toISOString(),
   }
   if (admin) {
+    base.phone = row.primaryPhone
     base.utr = row.utr
     base.quoteUtr = row.quoteUtr
   }
@@ -381,6 +382,99 @@ function serializeOrder(row: OrderRow, admin: boolean): AddOnOrderDto {
 }
 
 // ── catalogue ───────────────────────────────────────────────────────────────
+
+export async function listPublicAddOnCategories(client: PrismaClient): Promise<AddOnCategoryDto[]> {
+  const rows = await client.addOnCategory.findMany({
+    where: { addOns: { some: { isActive: true, deletedAt: null } } },
+    orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+  })
+  return (rows as unknown as AddOnCategoryRow[]).map(serializeAddOnCategory)
+}
+
+export async function listAdminAddOnCategories(client: PrismaClient): Promise<AddOnCategoryDto[]> {
+  const rows = await client.addOnCategory.findMany({
+    orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+  })
+  return (rows as unknown as AddOnCategoryRow[]).map(serializeAddOnCategory)
+}
+
+export async function listPublicAddOnCatalogue(client: PrismaClient): Promise<AddOnCatalogueDto> {
+  const [addOns, categories] = await Promise.all([
+    listPublicAddOns(client),
+    listPublicAddOnCategories(client),
+  ])
+  return { addOns, categories }
+}
+
+export async function createAddOnCategory(
+  client: PrismaClient,
+  input: AddOnCategoryCreateInput
+): Promise<AddOnCategoryDto> {
+  const duplicate = await client.addOnCategory.findFirst({
+    where: { name: { equals: input.name, mode: 'insensitive' as const } },
+    select: { id: true },
+  })
+  if (duplicate) {
+    throw new AddOnError(409, 'CATEGORY_EXISTS', 'A category with that name already exists.')
+  }
+  let sortOrder = input.sortOrder
+  if (sortOrder === undefined) {
+    const last = await client.addOnCategory.findFirst({
+      orderBy: { sortOrder: 'desc' },
+      select: { sortOrder: true },
+    })
+    sortOrder = (last?.sortOrder ?? -1) + 1
+  }
+  const created = await client.addOnCategory.create({
+    data: { name: input.name, sortOrder },
+  })
+  return serializeAddOnCategory(created as unknown as AddOnCategoryRow)
+}
+
+export async function updateAddOnCategory(
+  client: PrismaClient,
+  id: string,
+  input: AddOnCategoryUpdateInput
+): Promise<AddOnCategoryDto> {
+  const existing = await client.addOnCategory.findUnique({ where: { id } })
+  if (!existing) {
+    throw new AddOnError(404, 'CATEGORY_NOT_FOUND', 'That category could not be found.')
+  }
+  if (input.name !== undefined) {
+    const duplicate = await client.addOnCategory.findFirst({
+      where: { name: { equals: input.name, mode: 'insensitive' as const }, id: { not: id } },
+      select: { id: true },
+    })
+    if (duplicate) {
+      throw new AddOnError(409, 'CATEGORY_EXISTS', 'A category with that name already exists.')
+    }
+  }
+  const updated = await client.addOnCategory.update({ where: { id }, data: input })
+  if (input.name !== undefined && input.name !== (existing as unknown as AddOnCategoryRow).name) {
+    await client.addOn.updateMany({
+      where: { categoryId: id },
+      data: { category: input.name },
+    })
+  }
+  return serializeAddOnCategory(updated as unknown as AddOnCategoryRow)
+}
+
+export async function deleteAddOnCategory(
+  client: PrismaClient,
+  id: string
+): Promise<{ deleted: true; reassignedCount: number }> {
+  const existing = await client.addOnCategory.findUnique({ where: { id }, select: { id: true } })
+  if (!existing) {
+    throw new AddOnError(404, 'CATEGORY_NOT_FOUND', 'That category could not be found.')
+  }
+  // Never delete the add-ons: move them to Uncategorized first.
+  const reassigned = await client.addOn.updateMany({
+    where: { categoryId: id },
+    data: { categoryId: null, category: null },
+  })
+  await client.addOnCategory.delete({ where: { id } })
+  return { deleted: true, reassignedCount: reassigned.count }
+}
 
 export async function listPublicAddOns(client: PrismaClient): Promise<AddOnDto[]> {
   const rows = await client.addOn.findMany({
@@ -410,10 +504,27 @@ async function findAddOnRow(client: PrismaClient, id: string): Promise<AddOnRow>
   return row as unknown as AddOnRow
 }
 
+async function resolveAddOnCategoryName(
+  client: PrismaClient,
+  categoryId: string | null
+): Promise<string | null> {
+  if (categoryId === null) return null
+  const category = await client.addOnCategory.findUnique({
+    where: { id: categoryId },
+    select: { name: true },
+  })
+  if (!category) {
+    throw new AddOnError(400, 'CATEGORY_NOT_FOUND', 'Choose a valid category.')
+  }
+  return category.name
+}
+
 export async function createAddOn(
   client: PrismaClient,
   input: AddOnCreateInput
 ): Promise<AdminAddOnDto> {
+  const categoryId = input.categoryId ?? null
+  const categoryName = await resolveAddOnCategoryName(client, categoryId)
   const last = await client.addOn.findFirst({
     where: { deletedAt: null },
     orderBy: { sortOrder: 'desc' },
@@ -423,7 +534,8 @@ export async function createAddOn(
     data: {
       name: input.name,
       description: input.description,
-      category: input.category,
+      categoryId,
+      category: categoryName ?? input.category ?? null,
       pricePaise: input.pricePaise,
       isActive: input.isActive,
       maxQuantity: input.maxQuantity,
@@ -440,9 +552,16 @@ export async function updateAddOn(
   input: AddOnUpdateInput
 ): Promise<AdminAddOnDto> {
   await findAddOnRow(client, id)
+  const data: Record<string, unknown> = { ...input }
+  delete data.categoryId
+  if (input.categoryId !== undefined) {
+    const categoryId = input.categoryId ?? null
+    data.categoryId = categoryId
+    data.category = await resolveAddOnCategoryName(client, categoryId)
+  }
   const updated = await client.addOn.update({
     where: { id },
-    data: input,
+    data,
     include: addOnInclude,
   })
   return serializeAdminAddOn(updated as unknown as AddOnRow)
@@ -624,128 +743,10 @@ export async function resetAddOnImage(
   return serializeAdminAddOn(updated)
 }
 
-// ── booking verification + order submission ────────────────────────────────
+// ── standalone order submission ─────────────────────────────────────────────
 
 function normalizePhone(value: string): string {
   return value.replace(/\D/g, '').slice(-10)
-}
-
-function primaryGuestName(booking: BookingRow): string | null {
-  const primary = booking.guestRecords?.find((guest) => guest.isPrimary)
-  return primary?.fullName ?? booking.guestRecords?.[0]?.fullName ?? null
-}
-
-function maskPhone(value: string): string {
-  const digits = normalizePhone(value)
-  return digits.length === 10 ? `••••••${digits.slice(-4)}` : '••••••'
-}
-
-function nightsBetween(checkIn: Date, checkOut: Date): number {
-  return Math.round((checkOut.getTime() - checkIn.getTime()) / 86_400_000)
-}
-
-function eligibility(booking: BookingRow): { eligible: boolean; message: string | null } {
-  if (booking.status === 'CANCELLED') {
-    return { eligible: false, message: 'This booking has been cancelled.' }
-  }
-  if (booking.status !== 'CONFIRMED') {
-    return {
-      eligible: false,
-      message: 'Add-ons are only available once the booking is confirmed.',
-    }
-  }
-  if (booking.paymentStatus === 'REJECTED') {
-    return {
-      eligible: false,
-      message: 'Add-ons are unavailable because the booking payment was declined.',
-    }
-  }
-  return { eligible: true, message: null }
-}
-
-async function findBookingForAddOns(
-  client: PrismaClient,
-  rawCode: string
-): Promise<BookingRow> {
-  const code = rawCode.trim().toUpperCase()
-  const booking = (await client.booking.findUnique({
-    where: { code },
-    include: {
-      property: { select: { name: true } },
-      guestRecords: { select: { fullName: true, isPrimary: true } },
-    },
-  })) as unknown as BookingRow | null
-  if (!booking) {
-    throw new AddOnError(404, 'NOT_FOUND', 'No booking found with that Booking ID.')
-  }
-  return booking
-}
-
-function assertBookingOwnership(booking: BookingRow, primaryPhone: string): void {
-  const bookingPhone = normalizePhone(booking.primaryPhone)
-  if (normalizePhone(primaryPhone) !== bookingPhone || bookingPhone.length !== 10) {
-    throw new AddOnError(403, 'UNAUTHORIZED', 'The contact phone does not match this booking.')
-  }
-}
-
-export async function verifyAddOnBooking(
-  client: PrismaClient,
-  code: string,
-  primaryPhone: string
-): Promise<AddOnBookingSummaryDto> {
-  const booking = await findBookingForAddOns(client, code)
-  assertBookingOwnership(booking, primaryPhone)
-
-  const [checkInRequest, existingOrder] = await Promise.all([
-    client.checkInCheckoutRequest.findUnique({ where: { bookingId: booking.id } }),
-    client.addOnOrder.findUnique({
-      where: { bookingId: booking.id },
-      select: {
-        reference: true,
-        paymentStatus: true,
-        serviceStatus: true,
-        quoteStatus: true,
-        quoteAmountPaise: true,
-        quoteMessage: true,
-        quotePaymentStatus: true,
-        itemsTotalPaise: true,
-        totalPaise: true,
-        requiresQuotation: true,
-        createdAt: true,
-      },
-    }),
-  ])
-
-  const state = eligibility(booking)
-  return {
-    code: booking.code,
-    propertyName: booking.property?.name ?? 'AURA HOMES',
-    checkIn: toDateKey(booking.checkIn),
-    checkOut: toDateKey(booking.checkOut),
-    nights: nightsBetween(booking.checkIn, booking.checkOut),
-    guestCount: booking.guestCount,
-    primaryPhoneMasked: maskPhone(booking.primaryPhone),
-    eligible: state.eligible,
-    eligibilityMessage: state.message,
-    hasCheckInRequest: checkInRequest !== null,
-    hasExistingOrder: existingOrder !== null,
-    existingOrder: existingOrder
-      ? {
-          reference: existingOrder.reference,
-          paymentStatus: existingOrder.paymentStatus as AddOnPaymentStatusValue,
-          serviceStatus: existingOrder.serviceStatus as AddOnServiceStatusValue,
-          quoteStatus: existingOrder.quoteStatus as AddOnQuoteStatusValue,
-          quoteAmountPaise: existingOrder.quoteAmountPaise,
-          quoteMessage: existingOrder.quoteMessage,
-          quotePaymentStatus:
-            existingOrder.quotePaymentStatus as AddOnPaymentStatusValue | null,
-          itemsTotalPaise: existingOrder.itemsTotalPaise,
-          totalPaise: existingOrder.totalPaise,
-          requiresQuotation: existingOrder.requiresQuotation,
-          createdAt: existingOrder.createdAt.toISOString(),
-        }
-      : null,
-  }
 }
 
 interface PlannedItem {
@@ -797,77 +798,40 @@ async function assertUtrUnused(
 
 export async function submitAddOnOrder(
   client: PrismaClient,
-  input: {
-    bookingCode: string
-    primaryPhone: string
-    items: Array<{ addOnId: string; quantity: number }>
-    earlyCheckInOptionId: string | null
-    lateCheckoutOptionId: string | null
-    customRequirements: string | null
-    utr: string | null
-  }
+  input: AddOnOrderInput
 ): Promise<AddOnSubmissionResult> {
-  const booking = await findBookingForAddOns(client, input.bookingCode)
-  assertBookingOwnership(booking, input.primaryPhone)
+  const customerName = input.customerName
+  const phone = normalizePhone(input.phone)
 
-  const state = eligibility(booking)
-  if (!state.eligible) {
-    throw new AddOnError(
-      409,
-      'BOOKING_NOT_ELIGIBLE',
-      state.message ?? 'Add-ons are not available for this booking.'
-    )
-  }
-
-  const existingOrder = await client.addOnOrder.findUnique({ where: { bookingId: booking.id } })
-  if (existingOrder) {
-    throw new AddOnError(
-      409,
-      'ORDER_ALREADY_SUBMITTED',
-      'An add-on request has already been submitted for this booking.'
-    )
-  }
-
-  const existingCheckInRequest = await client.checkInCheckoutRequest.findUnique({
-    where: { bookingId: booking.id },
-  })
-
-  const settings = await getCheckInCheckoutSettingsRecord(client)
   let earlyOption: Awaited<ReturnType<typeof resolveOption>> | null = null
   let lateOption: Awaited<ReturnType<typeof resolveOption>> | null = null
-
-  try {
-    if (input.earlyCheckInOptionId) {
-      earlyOption = await resolveOption(
-        client,
-        input.earlyCheckInOptionId,
-        'EARLY_CHECK_IN',
-        settings.earlyCheckInEnabled,
-        'Early check-in'
-      )
+  if (input.earlyCheckInOptionId || input.lateCheckoutOptionId) {
+    const settings = await getCheckInCheckoutSettingsRecord(client)
+    try {
+      if (input.earlyCheckInOptionId) {
+        earlyOption = await resolveOption(
+          client,
+          input.earlyCheckInOptionId,
+          'EARLY_CHECK_IN',
+          settings.earlyCheckInEnabled,
+          'Early check-in'
+        )
+      }
+      if (input.lateCheckoutOptionId) {
+        lateOption = await resolveOption(
+          client,
+          input.lateCheckoutOptionId,
+          'LATE_CHECKOUT',
+          settings.lateCheckoutEnabled,
+          'Late checkout'
+        )
+      }
+    } catch (error) {
+      if (error instanceof CheckInCheckoutError) {
+        throw new AddOnError(error.status, error.code, error.message)
+      }
+      throw error
     }
-    if (input.lateCheckoutOptionId) {
-      lateOption = await resolveOption(
-        client,
-        input.lateCheckoutOptionId,
-        'LATE_CHECKOUT',
-        settings.lateCheckoutEnabled,
-        'Late checkout'
-      )
-    }
-  } catch (error) {
-    if (error instanceof CheckInCheckoutError) {
-      throw new AddOnError(error.status, error.code, error.message)
-    }
-    throw error
-  }
-
-  if ((earlyOption || lateOption) && existingCheckInRequest) {
-    throw new AddOnError(
-      409,
-      'CHECKIN_REQUEST_EXISTS',
-      'An early check-in / late checkout request already exists for this booking.'
-    )
   }
 
   const catalogueItems: PlannedItem[] = []
@@ -892,7 +856,7 @@ export async function submitAddOnOrder(
         throw new AddOnError(
           400,
           'QUANTITY_EXCEEDED',
-          `“${row.name}” allows at most ${limit} per booking.`
+          `“${row.name}” allows at most ${limit} per order.`
         )
       }
       catalogueItems.push({
@@ -959,78 +923,55 @@ export async function submitAddOnOrder(
 
   const reference = makeReference()
   const now = new Date()
-  const guestName = primaryGuestName(booking)
 
   let created: OrderRow
   try {
-    created = (await client.$transaction(async (tx) => {
-      const db = tx as unknown as PrismaClient
-
-      if ((earlyOption || lateOption) && !existingCheckInRequest) {
-        await db.checkInCheckoutRequest.create({
-          data: {
-            bookingId: booking.id,
-            earlyCheckInOptionId: earlyOption?.id ?? null,
-            earlyCheckInLabel: earlyOption?.label ?? null,
-            earlyCheckInDurationMinutes: earlyOption?.durationMinutes ?? null,
-            earlyCheckInPricePaise: earlyOption?.pricePaise ?? null,
-            lateCheckoutOptionId: lateOption?.id ?? null,
-            lateCheckoutLabel: lateOption?.label ?? null,
-            lateCheckoutDurationMinutes: lateOption?.durationMinutes ?? null,
-            lateCheckoutPricePaise: lateOption?.pricePaise ?? null,
-            totalPricePaise:
-              (earlyOption?.pricePaise ?? 0) + (lateOption?.pricePaise ?? 0),
-            note: input.customRequirements?.slice(0, 500) ?? null,
-          },
-        })
-      }
-
-      return (await db.addOnOrder.create({
-        data: {
-          reference,
-          bookingId: booking.id,
-          bookingCode: booking.code,
-          primaryPhone: normalizePhone(booking.primaryPhone),
-          propertyName: booking.property?.name ?? 'AURA HOMES',
-          checkIn: booking.checkIn,
-          checkOut: booking.checkOut,
-          guestName,
-          itemsTotalPaise,
-          quoteAmountPaise: 0,
-          totalPaise: itemsTotalPaise,
-          paymentStatus: AddOnPaymentStatus.PENDING,
-          utr,
-          paymentSubmittedAt: itemsTotalPaise > 0 ? now : null,
-          serviceStatus: AddOnServiceStatus.PENDING_REVIEW,
-          customRequirements: input.customRequirements,
-          requiresQuotation,
-          quoteStatus: requiresQuotation
-            ? AddOnQuoteStatus.REQUESTED
-            : AddOnQuoteStatus.NOT_REQUESTED,
-          items: {
-            create: plannedItems.map((item) => ({
-              addOnId: item.addOnId,
-              kind: item.kind,
-              name: item.name,
-              description: item.description,
-              category: item.category,
-              unitPricePaise: item.unitPricePaise,
-              quantity: item.quantity,
-              lineTotalPaise: item.lineTotalPaise,
-              durationMinutes: item.durationMinutes,
-              sourceOptionId: item.sourceOptionId,
-            })),
-          },
+    created = (await client.addOnOrder.create({
+      data: {
+        reference,
+        bookingId: null,
+        bookingCode: null,
+        primaryPhone: phone,
+        customerName,
+        propertyName: null,
+        checkIn: null,
+        checkOut: null,
+        guestName: null,
+        itemsTotalPaise,
+        quoteAmountPaise: 0,
+        totalPaise: itemsTotalPaise,
+        paymentStatus: AddOnPaymentStatus.PENDING,
+        utr,
+        paymentSubmittedAt: itemsTotalPaise > 0 ? now : null,
+        serviceStatus: AddOnServiceStatus.PENDING_REVIEW,
+        customRequirements: input.customRequirements,
+        requiresQuotation,
+        quoteStatus: requiresQuotation
+          ? AddOnQuoteStatus.REQUESTED
+          : AddOnQuoteStatus.NOT_REQUESTED,
+        items: {
+          create: plannedItems.map((item) => ({
+            addOnId: item.addOnId,
+            kind: item.kind,
+            name: item.name,
+            description: item.description,
+            category: item.category,
+            unitPricePaise: item.unitPricePaise,
+            quantity: item.quantity,
+            lineTotalPaise: item.lineTotalPaise,
+            durationMinutes: item.durationMinutes,
+            sourceOptionId: item.sourceOptionId,
+          })),
         },
-        include: orderInclude,
-      })) as unknown as OrderRow
-    })) as OrderRow
+      },
+      include: orderInclude,
+    })) as unknown as OrderRow
   } catch (error) {
     if (isUniqueViolation(error)) {
       throw new AddOnError(
         409,
-        'ORDER_ALREADY_SUBMITTED',
-        'An add-on request has already been submitted for this booking.'
+        'ORDER_CONFLICT',
+        'That payment reference is already in use. Please submit your request again.'
       )
     }
     throw error
@@ -1070,8 +1011,8 @@ async function findOrderByReference(
   return row
 }
 
-function assertOrderOwnership(order: OrderRow, primaryPhone: string): void {
-  if (normalizePhone(primaryPhone) !== normalizePhone(order.primaryPhone)) {
+function assertOrderOwnership(order: OrderRow, phone: string): void {
+  if (normalizePhone(phone) !== normalizePhone(order.primaryPhone)) {
     throw new AddOnError(403, 'UNAUTHORIZED', 'The contact phone does not match this add-on request.')
   }
 }
@@ -1079,10 +1020,10 @@ function assertOrderOwnership(order: OrderRow, primaryPhone: string): void {
 export async function getPublicAddOnOrder(
   client: PrismaClient,
   reference: string,
-  primaryPhone: string
+  phone: string
 ): Promise<AddOnOrderLookupResult> {
   const order = await findOrderByReference(client, reference)
-  assertOrderOwnership(order, primaryPhone)
+  assertOrderOwnership(order, phone)
   const message = buildAddOnWhatsAppMessage(order)
   const status = getWhatsAppStatus()
   const recipient = status.recipient ?? null
@@ -1097,10 +1038,10 @@ export async function getPublicAddOnOrder(
 export async function acceptAddOnQuote(
   client: PrismaClient,
   reference: string,
-  primaryPhone: string
+  phone: string
 ): Promise<AddOnOrderDto> {
   const order = await findOrderByReference(client, reference)
-  assertOrderOwnership(order, primaryPhone)
+  assertOrderOwnership(order, phone)
   if (order.quoteStatus !== AddOnQuoteStatus.QUOTED) {
     throw new AddOnError(409, 'QUOTE_NOT_AVAILABLE', 'There is no quotation waiting for acceptance.')
   }
@@ -1118,11 +1059,11 @@ export async function acceptAddOnQuote(
 export async function submitAddOnQuotePayment(
   client: PrismaClient,
   reference: string,
-  primaryPhone: string,
+  phone: string,
   utr: string
 ): Promise<AddOnOrderDto> {
   const order = await findOrderByReference(client, reference)
-  assertOrderOwnership(order, primaryPhone)
+  assertOrderOwnership(order, phone)
   if (order.quoteStatus !== AddOnQuoteStatus.ACCEPTED) {
     throw new AddOnError(
       409,
@@ -1349,12 +1290,22 @@ export function buildAddOnWhatsAppMessage(order: OrderRow): string {
   const lines: string[] = [
     'AURA HOMES — ADD-ON REQUEST',
     '',
-    `Booking ID: ${order.bookingCode}`,
-    `Property: ${order.propertyName}`,
-    `Check-in: ${formatDateKey(order.checkIn.toISOString().slice(0, 10))}`,
-    `Check-out: ${formatDateKey(order.checkOut.toISOString().slice(0, 10))}`,
+    `Customer: ${order.customerName}`,
+    `Phone: ${order.primaryPhone}`,
   ]
-  if (order.guestName) lines.push(`Guest: ${order.guestName}`)
+  if (order.bookingCode) {
+    lines.push('', `Booking ID: ${order.bookingCode}`)
+    if (order.propertyName) lines.push(`Property: ${order.propertyName}`)
+    if (order.checkIn) {
+      lines.push(`Check-in: ${formatDateKey(order.checkIn.toISOString().slice(0, 10))}`)
+    }
+    if (order.checkOut) {
+      lines.push(`Check-out: ${formatDateKey(order.checkOut.toISOString().slice(0, 10))}`)
+    }
+    if (order.guestName && order.guestName !== order.customerName) {
+      lines.push(`Guest: ${order.guestName}`)
+    }
+  }
 
   lines.push('', 'Selected add-ons:')
   if (order.items.length === 0) {
@@ -1400,9 +1351,13 @@ export function buildAddOnWhatsAppMessage(order: OrderRow): string {
 
   lines.push(
     '',
-    'This is a REQUEST, not an approval. Add-ons and extra time are subject to availability and admin confirmation.',
-    'Your booking dates, booking status and booking payment remain unchanged until AURA HOMES confirms.'
+    'This is a REQUEST, not an approval. Add-ons and early check-in / late checkout are subject to availability and manual admin confirmation.'
   )
+  if (order.bookingCode) {
+    lines.push(
+      'Your booking dates, booking status and booking payment remain unchanged until AURA HOMES confirms.'
+    )
+  }
   return lines.join('\n')
 }
 

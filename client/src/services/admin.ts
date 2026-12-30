@@ -1,6 +1,8 @@
 import { API_BASE_URL } from '@/config/api'
 import type {
   AdminAddOn,
+  AdminAddOnCategory,
+  AdminAddOnCategoryPayload,
   AdminAddOnCreatePayload,
   AdminAddOnOrder,
   AdminAddOnServiceStatus,
@@ -942,6 +944,41 @@ export type { AdminWageEntry }
 // Catalogue CRUD + reorder, image upload, and the Add-on Orders fulfilment
 // surface. Payment verification, service status and custom quotations are
 // independent state machines; these calls never modify the original booking.
+
+export async function fetchAdminAddOnCategories(): Promise<AdminAddOnCategory[]> {
+  const body = await request<{ categories: AdminAddOnCategory[] }>('/add-ons/categories')
+  return body.categories
+}
+
+export async function createAdminAddOnCategory(
+  payload: AdminAddOnCategoryPayload
+): Promise<AdminAddOnCategory> {
+  const body = await request<{ category: AdminAddOnCategory }>('/add-ons/categories', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return body.category
+}
+
+export async function updateAdminAddOnCategory(
+  id: string,
+  payload: Partial<AdminAddOnCategoryPayload>
+): Promise<AdminAddOnCategory> {
+  const body = await request<{ category: AdminAddOnCategory }>(
+    `/add-ons/categories/${encodeURIComponent(id)}`,
+    { method: 'PATCH', body: JSON.stringify(payload) }
+  )
+  return body.category
+}
+
+export async function deleteAdminAddOnCategory(
+  id: string
+): Promise<{ deleted: true; reassignedCount: number }> {
+  return request<{ deleted: true; reassignedCount: number }>(
+    `/add-ons/categories/${encodeURIComponent(id)}`,
+    { method: 'DELETE' }
+  )
+}
 
 export async function fetchAdminAddOns(): Promise<AdminAddOn[]> {
   const body = await request<{ addOns: AdminAddOn[] }>('/add-ons')

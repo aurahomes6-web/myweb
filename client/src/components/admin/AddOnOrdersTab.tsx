@@ -143,7 +143,11 @@ function AddOnOrderCard({
   }
 
   async function handleAcceptPayment() {
-    if (!window.confirm('Accept this add-on UPI payment? The original booking payment is not changed.')) {
+    if (
+      !window.confirm(
+        'Accept this add-on UPI payment? Any original booking payment is not changed.'
+      )
+    ) {
       return
     }
     await run(() => acceptAdminAddOnPayment(order.id))
@@ -204,15 +208,29 @@ function AddOnOrderCard({
                 Quote: {label(order.quoteStatus)}
               </Pill>
             )}
+            {order.standalone && (
+              <Pill className="border-cyan-400/40 bg-cyan-400/10 text-cyan-200">
+                Standalone
+              </Pill>
+            )}
           </div>
-          <p className="mt-1.5 text-xs text-text-muted">
-            Booking <span className="font-mono font-semibold">{order.bookingCode}</span> ·{' '}
-            {order.propertyName} · {formatShortDate(order.checkIn)} →{' '}
-            {formatShortDate(order.checkOut)}
+          <p className="mt-1.5 text-sm font-semibold text-text-primary">
+            {order.customerName}
+            <span className="ml-2 inline-flex items-center gap-1 text-xs font-normal text-text-muted">
+              <Phone size={11} /> {order.phone}
+            </span>
           </p>
-          <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-text-muted">
-            <Phone size={11} /> {order.guestName ?? 'Guest'} · submitted{' '}
-            {formatDateTime(order.createdAt)}
+          {order.bookingCode && order.checkIn && order.checkOut ? (
+            <p className="mt-1 text-xs text-text-muted">
+              Booking <span className="font-mono font-semibold">{order.bookingCode}</span>
+              {order.propertyName ? ` · ${order.propertyName}` : ''} ·{' '}
+              {formatShortDate(order.checkIn)} → {formatShortDate(order.checkOut)}
+            </p>
+          ) : (
+            <p className="mt-1 text-xs text-text-muted">No website booking linked</p>
+          )}
+          <p className="mt-1 text-xs text-text-muted">
+            Submitted {formatDateTime(order.createdAt)}
           </p>
         </div>
         <div className="text-right">
@@ -594,7 +612,7 @@ export function AddOnOrdersTab() {
           <CalendarDays size={22} className="mx-auto text-text-muted" />
           <p className="mt-3 font-display text-lg text-text-primary">No requests match these filters.</p>
           <p className="mt-2 text-sm">
-            Verified guests submit add-on requests from the public Add-ons page.
+            Guests submit add-on requests from the public Add-ons page.
           </p>
         </div>
       )}

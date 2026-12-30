@@ -33,7 +33,10 @@ function order(overrides: Partial<AdminAddOnOrder> = {}): AdminAddOnOrder {
     propertyName: 'Aura Cozy Penthouse 1',
     checkIn: '2026-12-10',
     checkOut: '2026-12-12',
+    customerName: 'Test Guest',
     guestName: 'Test Guest',
+    standalone: false,
+    phone: '9876543210',
     items: [
       {
         id: 'i1',
@@ -116,6 +119,27 @@ describe('AddOnOrdersTab', () => {
     expect(screen.getByText('Quote: requested')).toBeTruthy()
   })
 
+  it('shows customer name, phone and standalone badge for orders without a booking', async () => {
+    admin.fetchAdminAddOnOrders.mockResolvedValue([
+      order({
+        bookingCode: null,
+        propertyName: null,
+        checkIn: null,
+        checkOut: null,
+        customerName: 'Asha Mehta',
+        guestName: null,
+        standalone: true,
+        phone: '9876543210',
+      }),
+    ])
+    render(<AddOnOrdersTab />)
+
+    expect(await screen.findByText('Asha Mehta')).toBeTruthy()
+    expect(screen.getByText(/9876543210/)).toBeTruthy()
+    expect(screen.getByText('Standalone')).toBeTruthy()
+    expect(screen.getByText('No website booking linked')).toBeTruthy()
+  })
+
   it('accepts the add-on payment without touching the service status', async () => {
     const confirm = vi.fn().mockReturnValue(true)
     vi.stubGlobal('confirm', confirm)
@@ -125,7 +149,7 @@ describe('AddOnOrdersTab', () => {
     fireEvent.click(screen.getByRole('button', { name: /Accept payment/i }))
 
     await waitFor(() => expect(admin.acceptAdminAddOnPayment).toHaveBeenCalledWith('order-1'))
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('original booking payment is not changed'))
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Any original booking payment is not changed'))
     expect(await screen.findByText('Payment: accepted')).toBeTruthy()
     expect(screen.getByText('Service: pending review')).toBeTruthy()
   })

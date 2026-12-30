@@ -22,6 +22,8 @@ export type ValidationResult<T> =
 export const MAX_ADDON_NAME_LENGTH = 120
 export const MAX_ADDON_DESCRIPTION_LENGTH = 1000
 export const MAX_ADDON_CATEGORY_LENGTH = 60
+export const MAX_CUSTOMER_NAME_LENGTH = 120
+export const MAX_CATEGORY_SORT_ORDER = 10_000
 export const MAX_ADDON_PRICE_PAISE = 100_000_000
 export const MAX_ADDON_QUANTITY = 20
 export const MAX_ADDON_ITEM_QUANTITY = 99
@@ -39,10 +41,23 @@ export const ADD_ON_SERVICE_STATUSES = [
 ] as const
 export type AddOnServiceStatusValue = (typeof ADD_ON_SERVICE_STATUSES)[number]
 
+export interface AddOnCategoryCreateInput {
+  name: string
+  sortOrder?: number
+}
+
+export interface AddOnCategoryUpdateInput {
+  name?: string
+  sortOrder?: number
+}
+
 export interface AddOnCreateInput {
   name: string
   description: string
-  category: string | null
+  /** Admin-managed category id; takes precedence over legacy `category` text. */
+  categoryId?: string | null
+  /** Legacy free-text category, kept for backwards compatibility. */
+  category?: string | null
   pricePaise: number
   isActive: boolean
   maxQuantity: number | null
@@ -51,6 +66,7 @@ export interface AddOnCreateInput {
 export interface AddOnUpdateInput {
   name?: string
   description?: string
+  categoryId?: string | null
   category?: string | null
   pricePaise?: number
   isActive?: boolean
@@ -61,19 +77,14 @@ export interface AddOnReorderInput {
   ids: string[]
 }
 
-export interface AddOnVerifyInput {
-  bookingCode: string
-  primaryPhone: string
-}
-
 export interface AddOnOrderItemInput {
   addOnId: string
   quantity: number
 }
 
 export interface AddOnOrderInput {
-  bookingCode: string
-  primaryPhone: string
+  customerName: string
+  phone: string
   items: AddOnOrderItemInput[]
   earlyCheckInOptionId: string | null
   lateCheckoutOptionId: string | null
@@ -83,11 +94,11 @@ export interface AddOnOrderInput {
 }
 
 export interface AddOnQuoteAcceptInput {
-  primaryPhone: string
+  phone: string
 }
 
 export interface AddOnQuotePaymentInput {
-  primaryPhone: string
+  phone: string
   utr: string
 }
 
@@ -130,8 +141,74 @@ function parseOptionalText(value: unknown, maxLength: number): string | null {
   return asTrimmed(value, maxLength)
 }
 
-function normalizeBookingCode(value: unknown): string | null {
-  return asTrimmed(value, 40)?.toUpperCase() ?? null
+function parseOptionalId(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined
+  if (value === null || value === '') return null
+  return asTrimmed(value, 60)
+}
+
+export function parseAddOnCategoryCreate(body: unknown): ValidationResult<AddOnCategoryCreateInput> {
+  if (!isRecord(body)) {
+    return fail([{ field: 'body', message: 'A JSON request body is required.' }])
+  }
+  const issues: ValidationIssue[] = []
+  const name = asTrimmed(body.name, MAX_ADDON_CATEGORY_LENGTH)
+  if (!name) {
+    issues.push({
+      field: 'name',
+      message: `Enter a category name of ${MAX_ADDON_CATEGORY_LENGTH} characters or fewer.`,
+    })
+  }
+  const sortOrder =
+    body.sortOrder === undefined || body.sortOrder === null || body.sortOrder === ''
+      ? 0
+      : parseInteger(body.sortOrder, 0, MAX_CATEGORY_SORT_ORDER)
+  if (sortOrder === null) {
+    issues.push({
+      field: 'sortOrder',
+      message: `Enter a display order between 0 and ${MAX_CATEGORY_SORT_ORDER}.`,
+    })
+  }
+  if (issues.length > 0) return fail(issues)
+  return ok({ name: name as string, sortOrder: sortOrder as number })
+}
+
+export function parseAddOnCategoryUpdate(body: unknown): ValidationResult<AddOnCategoryUpdateInput> {
+  if (!isRecord(body)) {
+    return fail([{ field: 'body', message: 'A JSON request body is required.' }])
+  }
+  const issues: ValidationIssue[] = []
+  const value: AddOnCategoryUpdateInput = {}
+  if (body.name !== undefined) {
+    const name = asTrimmed(body.name, MAX_ADDON_CATEGORY_LENGTH)
+    if (!name) {
+      issues.push({
+        field: 'name',
+        message: `Enter a category name of ${MAX_ADDON_CATEGORY_LENGTH} characters or fewer.`,
+      })
+    } else {
+      value.name = name
+    }
+  }
+  if (body.sortOrder !== undefined) {
+    const sortOrder =
+      body.sortOrder === null || body.sortOrder === ''
+        ? 0
+        : parseInteger(body.sortOrder, 0, MAX_CATEGORY_SORT_ORDER)
+    if (sortOrder === null) {
+      issues.push({
+        field: 'sortOrder',
+        message: `Enter a display order between 0 and ${MAX_CATEGORY_SORT_ORDER}.`,
+      })
+    } else {
+      value.sortOrder = sortOrder
+    }
+  }
+  if (issues.length > 0) return fail(issues)
+  if (Object.keys(value).length === 0) {
+    return fail([{ field: 'body', message: 'Provide at least one field to update.' }])
+  }
+  return ok(value)
 }
 
 export function parseAddOnCreate(body: unknown): ValidationResult<AddOnCreateInput> {
@@ -143,6 +220,7 @@ export function parseAddOnCreate(body: unknown): ValidationResult<AddOnCreateInp
   const name = asTrimmed(body.name, MAX_ADDON_NAME_LENGTH)
   const description = body.description === undefined ? '' : asTrimmed(body.description, MAX_ADDON_DESCRIPTION_LENGTH)
   const category = parseOptionalText(body.category, MAX_ADDON_CATEGORY_LENGTH)
+  const categoryId = parseOptionalId(body.categoryId)
   const pricePaise = parseInteger(body.pricePaise, 0, MAX_ADDON_PRICE_PAISE)
   const isActive = body.isActive === undefined ? true : typeof body.isActive === 'boolean' ? body.isActive : null
   const maxQuantity =
@@ -168,6 +246,9 @@ export function parseAddOnCreate(body: unknown): ValidationResult<AddOnCreateInp
       message: `Keep the category to ${MAX_ADDON_CATEGORY_LENGTH} characters or fewer.`,
     })
   }
+  if (categoryId === undefined || (categoryId !== null && categoryId.length === 0)) {
+    issues.push({ field: 'categoryId', message: 'Choose a valid category.' })
+  }
   if (pricePaise === null) {
     issues.push({ field: 'pricePaise', message: 'Enter a valid fixed price in INR.' })
   }
@@ -191,6 +272,7 @@ export function parseAddOnCreate(body: unknown): ValidationResult<AddOnCreateInp
     name: name as string,
     description: (description ?? '') as string,
     category,
+    categoryId: categoryId ?? null,
     pricePaise: pricePaise as number,
     isActive: isActive as boolean,
     maxQuantity,
@@ -242,6 +324,15 @@ export function parseAddOnUpdate(body: unknown): ValidationResult<AddOnUpdateInp
       })
     } else {
       value.category = category
+    }
+  }
+
+  if (body.categoryId !== undefined) {
+    const categoryId = parseOptionalId(body.categoryId)
+    if (categoryId === undefined || (categoryId !== null && categoryId.length === 0)) {
+      issues.push({ field: 'categoryId', message: 'Choose a valid category.' })
+    } else {
+      value.categoryId = categoryId
     }
   }
 
@@ -307,34 +398,39 @@ export function parseAddOnReorder(body: unknown): ValidationResult<AddOnReorderI
   return ok({ ids: ids as string[] })
 }
 
-function parseBookingIdentity(body: Record<string, unknown>): {
-  bookingCode: string
-  primaryPhone: string
+function parseCustomerName(body: Record<string, unknown>): {
+  customerName: string | null
   issues: ValidationIssue[]
 } {
-  const issues: ValidationIssue[] = []
-  const bookingCode = normalizeBookingCode(body.bookingCode ?? body.code)
-  const primaryPhone = asTrimmed(body.primaryPhone, 40)
-
-  if (!bookingCode) {
-    issues.push({ field: 'bookingCode', message: 'Enter the Booking ID from your confirmation.' })
+  const raw = body.customerName ?? body.name
+  const customerName = asTrimmed(raw, MAX_CUSTOMER_NAME_LENGTH)
+  if (!customerName) {
+    return {
+      customerName: null,
+      issues: [
+        {
+          field: 'customerName',
+          message: `Enter your name (${MAX_CUSTOMER_NAME_LENGTH} characters or fewer).`,
+        },
+      ],
+    }
   }
-  if (!primaryPhone || !isIndianPhone(primaryPhone)) {
-    issues.push({
-      field: 'primaryPhone',
-      message: 'Enter the primary contact phone used for this booking.',
-    })
-  }
-  return { bookingCode: bookingCode ?? '', primaryPhone: primaryPhone ?? '', issues }
+  return { customerName, issues: [] }
 }
 
-export function parseAddOnVerify(body: unknown): ValidationResult<AddOnVerifyInput> {
-  if (!isRecord(body)) {
-    return fail([{ field: 'body', message: 'A JSON request body is required.' }])
+function parseCustomerPhone(body: Record<string, unknown>): {
+  phone: string | null
+  issues: ValidationIssue[]
+} {
+  const raw = body.phone ?? body.primaryPhone
+  const phone = asTrimmed(raw, 40)
+  if (!phone || !isIndianPhone(phone)) {
+    return {
+      phone: null,
+      issues: [{ field: 'phone', message: 'Enter a valid 10-digit Indian phone number.' }],
+    }
   }
-  const parsed = parseBookingIdentity(body)
-  if (parsed.issues.length > 0) return fail(parsed.issues)
-  return ok({ bookingCode: parsed.bookingCode, primaryPhone: parsed.primaryPhone })
+  return { phone, issues: [] }
 }
 
 export function parseAddOnOrder(body: unknown): ValidationResult<AddOnOrderInput> {
@@ -342,8 +438,9 @@ export function parseAddOnOrder(body: unknown): ValidationResult<AddOnOrderInput
     return fail([{ field: 'body', message: 'A JSON request body is required.' }])
   }
 
-  const identity = parseBookingIdentity(body)
-  const issues = [...identity.issues]
+  const name = parseCustomerName(body)
+  const contact = parseCustomerPhone(body)
+  const issues = [...name.issues, ...contact.issues]
 
   const rawItems = body.items
   const items: AddOnOrderItemInput[] = []
@@ -429,8 +526,8 @@ export function parseAddOnOrder(body: unknown): ValidationResult<AddOnOrderInput
 
   if (issues.length > 0) return fail(issues)
   return ok({
-    bookingCode: identity.bookingCode,
-    primaryPhone: identity.primaryPhone,
+    customerName: name.customerName as string,
+    phone: contact.phone as string,
     items,
     earlyCheckInOptionId: earlyId,
     lateCheckoutOptionId: lateId,
@@ -443,30 +540,17 @@ export function parseAddOnQuoteAccept(body: unknown): ValidationResult<AddOnQuot
   if (!isRecord(body)) {
     return fail([{ field: 'body', message: 'A JSON request body is required.' }])
   }
-  const primaryPhone = asTrimmed(body.primaryPhone, 40)
-  if (!primaryPhone || !isIndianPhone(primaryPhone)) {
-    return fail([
-      {
-        field: 'primaryPhone',
-        message: 'Enter the primary contact phone used for this booking.',
-      },
-    ])
-  }
-  return ok({ primaryPhone })
+  const contact = parseCustomerPhone(body)
+  if (!contact.phone) return fail(contact.issues)
+  return ok({ phone: contact.phone })
 }
 
 export function parseAddOnQuotePayment(body: unknown): ValidationResult<AddOnQuotePaymentInput> {
   if (!isRecord(body)) {
     return fail([{ field: 'body', message: 'A JSON request body is required.' }])
   }
-  const primaryPhone = asTrimmed(body.primaryPhone, 40)
-  const issues: ValidationIssue[] = []
-  if (!primaryPhone || !isIndianPhone(primaryPhone)) {
-    issues.push({
-      field: 'primaryPhone',
-      message: 'Enter the primary contact phone used for this booking.',
-    })
-  }
+  const contact = parseCustomerPhone(body)
+  const issues = [...contact.issues]
   if (!isUtrReference(body.utr)) {
     issues.push({
       field: 'utr',
@@ -474,7 +558,7 @@ export function parseAddOnQuotePayment(body: unknown): ValidationResult<AddOnQuo
     })
   }
   if (issues.length > 0) return fail(issues)
-  return ok({ primaryPhone: primaryPhone as string, utr: normalizeUtr(body.utr) as string })
+  return ok({ phone: contact.phone as string, utr: normalizeUtr(body.utr) as string })
 }
 
 export function parseAdminAddOnDecision(body: unknown): ValidationResult<AdminAddOnDecisionInput> {

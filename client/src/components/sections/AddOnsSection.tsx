@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowRight, ImageOff, Moon, Quote } from 'lucide-react'
 import { motion } from 'framer-motion'
@@ -9,19 +9,20 @@ import { fetchCheckInCheckoutSettings } from '@/services/checkInCheckout'
 import SectionHeading from '@/components/ui/SectionHeading'
 import { cn } from '@/lib/cn'
 import { useReducedMotion } from '@/hooks/useReducedMotion'
-import type { AddOnInfo } from '@/types'
+import type { AddOnCategoryInfo, AddOnInfo } from '@/types'
 
 /**
  * Homepage preview of the dynamic add-ons catalogue.
  *
- * Reads the live catalogue (and early/late checkout options) from the same
- * public API the /add-ons page uses, so admin catalogue changes are reflected
- * automatically. No booking verification is required to browse here — the
- * full request flow lives on the /add-ons page, which this section links to.
+ * Reads the live catalogue, its admin-managed categories and early/late checkout
+ * options from the same public API the /add-ons page uses, so admin changes are
+ * reflected automatically. No Booking ID or verification is required.
  */
 export default function AddOnsSection() {
   const reduced = useReducedMotion()
   const [addOns, setAddOns] = useState<AddOnInfo[]>([])
+  const [categories, setCategories] = useState<AddOnCategoryInfo[]>([])
+  const [activeCategory, setActiveCategory] = useState('ALL')
   const [settings, setSettings] = useState<{ early: { label: string; pricePaise: number }[]; late: { label: string; pricePaise: number }[] } | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -38,8 +39,11 @@ export default function AddOnsSection() {
     }
 
     fetchAddOns()
-      .then((items) => {
-        if (active) setAddOns(items)
+      .then((catalogue) => {
+        if (active) {
+          setAddOns(catalogue.addOns)
+          setCategories(catalogue.categories)
+        }
       })
       .catch(() => {
         if (active) setError('We could not load the add-ons right now. Please refresh.')
@@ -58,13 +62,26 @@ export default function AddOnsSection() {
             : [],
         })
       })
-      .catch(finish)
+      .catch(() => {})
       .finally(finish)
 
     return () => {
       active = false
     }
   }, [])
+
+  const activeCategoryInfo = useMemo(
+    () => categories.find((category) => category.id === activeCategory) ?? null,
+    [categories, activeCategory]
+  )
+  const visibleAddOns = useMemo(() => {
+    if (activeCategory === 'ALL') return addOns
+    return addOns.filter((item) =>
+      item.categoryId
+        ? item.categoryId === activeCategory
+        : activeCategoryInfo !== null && item.category === activeCategoryInfo.name
+    )
+  }, [addOns, activeCategory, activeCategoryInfo])
 
   const early = settings?.early ?? []
   const late = settings?.late ?? []
@@ -107,14 +124,49 @@ export default function AddOnsSection() {
           </div>
         ) : (
           <>
+            {categories.length > 0 && (
+              <div
+                role="group"
+                aria-label="Filter add-ons by category"
+                className="mt-10 flex flex-wrap gap-2"
+              >
+                {[
+                  { id: 'ALL', name: 'All' },
+                  ...categories,
+                ].map((chip) => {
+                  const active = activeCategory === chip.id
+                  return (
+                    <button
+                      key={chip.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setActiveCategory(chip.id)}
+                      className={cn(
+                        'rounded-full border px-4 py-2 text-xs font-semibold uppercase tracking-[0.12em] transition-colors',
+                        active
+                          ? 'border-cyan/50 bg-cyan/15 text-cyan-bright'
+                          : 'border-surface-300/70 text-text-muted hover:border-cyan/45 hover:text-text-primary'
+                      )}
+                    >
+                      {chip.name}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+
             <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {addOns.map((item) => (
+              {visibleAddOns.map((item) => (
                 <AddOnCard key={item.id} item={item} reduced={reduced} />
               ))}
-              {addOns.length === 0 && (
+              {visibleAddOns.length === 0 && (
                 <div className="col-span-full card-surface rounded-panel p-12 lg:p-16 text-center">
                   <ImageOff size={28} className="mx-auto mb-4 text-text-muted/50" />
-                  <p className="font-display text-lg text-text-primary">No add-ons available right now.</p>
+                  <p className="font-display text-lg text-text-primary">
+                    {activeCategory === 'ALL'
+                      ? 'No add-ons available right now.'
+                      : 'No add-ons in this category right now.'}
+                  </p>
                   <p className="mt-2 text-sm text-text-muted">
                     New extras will appear here as they are added.
                   </p>
